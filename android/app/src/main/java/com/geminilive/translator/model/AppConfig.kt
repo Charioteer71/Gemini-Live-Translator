@@ -171,7 +171,7 @@ data class AppConfig(
     @SerializedName("enableMediaSessionContext")
     val enableMediaSessionContext: Boolean = true,
     @SerializedName("enableTranscriptAutoMatch")
-    val enableTranscriptAutoMatch: Boolean = true,
+    val enableTranscriptAutoMatch: Boolean = false,
     @SerializedName("enabledPresetPacks")
     val enabledPresetPacks: List<String> = emptyList(),
     @SerializedName("customGlossary")

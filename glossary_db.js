@@ -1,5 +1,5 @@
 /**
- * Gemini Live Translator v1.4.0 — Shared Multi-Domain Terminology Database & Dynamic Matcher
+ * Gemini Live Translator v1.4.1 — Shared Multi-Domain Terminology Database & Dynamic Matcher
  * ---------------------------------------------------------------------------------------------
  * Deterministic build from 10 verified domain shards (6 macro-categories, 60 sub-clusters, 6268 entries).
  * Exposes globalThis.GEMINI_LIVE_GLOSSARY_DB (and CommonJS module.exports when available).
@@ -8,7 +8,7 @@
   'use strict';
 
   const RAW_DB = {
-  "version": "1.4.0",
+  "version": "1.4.1",
   "schemaVersion": 3,
   "maxPresetGlossaryInject": 100,
   "legacyPackMigrationMap": {
@@ -16206,7 +16206,6 @@
         "insulin resistance"
       ],
       "stems": [
-        "neuro",
         "synap",
         "dopa",
         "serot",
@@ -16637,7 +16636,7 @@
     "subClusterCount": 60,
     "totalEntries": 6268,
     "totalKeywords": 7988,
-    "totalStems": 1509
+    "totalStems": 1508
   }
 };
 
@@ -16764,45 +16763,62 @@
     return (typeof str.normalize === 'function' ? str.normalize('NFKC') : str).toLowerCase();
   }
 
-  function matchTokenWithBoundaries(needle, textLower, allowPluralS) {
-    if (!needle || !textLower) return false;
+  function findTokenMatchSpans(needle, textLower, allowPluralS) {
+    const spans = [];
+    if (!needle || !textLower) return spans;
     let pos = textLower.indexOf(needle);
-    if (pos === -1) return false;
+    if (pos === -1) return spans;
     const startsAscii = isAsciiAlnumChar(needle[0]);
     const endsAscii = isAsciiAlnumChar(needle[needle.length - 1]);
-    if (!startsAscii && !endsAscii) return true;
+    if (!startsAscii && !endsAscii) {
+      while (pos !== -1) {
+        spans.push({ start: pos, end: pos + needle.length });
+        pos = textLower.indexOf(needle, pos + 1);
+      }
+      return spans;
+    }
     while (pos !== -1) {
       const leftOk = !startsAscii || pos === 0 || !isAsciiAlnumCode(textLower.charCodeAt(pos - 1));
       if (leftOk) {
         const rightIdx = pos + needle.length;
         const exactRightOk = !endsAscii || rightIdx === textLower.length || !isAsciiAlnumCode(textLower.charCodeAt(rightIdx));
-        if (exactRightOk) return true;
-        if (
+        if (exactRightOk) {
+          spans.push({ start: pos, end: rightIdx });
+        } else if (
           allowPluralS &&
           endsAscii &&
           (needle.length >= 4 || SAFE_3CHAR_PLURAL_ACRONYMS.has(needle)) &&
           textLower.charCodeAt(rightIdx) === 115 &&
           (rightIdx + 1 === textLower.length || !isAsciiAlnumCode(textLower.charCodeAt(rightIdx + 1)))
         ) {
-          return true;
+          spans.push({ start: pos, end: rightIdx + 1 });
         }
       }
       pos = textLower.indexOf(needle, pos + 1);
     }
-    return false;
+    return spans;
   }
 
-  function doesKeywordMatchLowerText(kwLower, textLower) {
-    if (!kwLower || !textLower) return false;
-    if (matchTokenWithBoundaries(kwLower, textLower, true)) return true;
+  function findKeywordMatchSpans(kwLower, textLower) {
+    if (!kwLower || !textLower) return [];
+    const spans = findTokenMatchSpans(kwLower, textLower, true);
     if (
       kwLower.length >= 5 &&
       isAsciiAlnumChar(kwLower[0]) &&
       kwLower.charCodeAt(kwLower.length - 1) === 121
     ) {
-      return matchTokenWithBoundaries(kwLower.slice(0, -1) + 'ies', textLower, false);
+      const iesSpans = findTokenMatchSpans(kwLower.slice(0, -1) + 'ies', textLower, false);
+      for (let i = 0; i < iesSpans.length; i++) spans.push(iesSpans[i]);
     }
-    return false;
+    return spans;
+  }
+
+  function matchTokenWithBoundaries(needle, textLower, allowPluralS) {
+    return findTokenMatchSpans(needle, textLower, allowPluralS).length > 0;
+  }
+
+  function doesKeywordMatchLowerText(kwLower, textLower) {
+    return findKeywordMatchSpans(kwLower, textLower).length > 0;
   }
 
   function doesKeywordMatchContext(keyword, haystack) {
@@ -16814,26 +16830,53 @@
   function buildFieldIndex(rawText) {
     const lower = normalizeMatchText(rawText).trim();
     const stemPrefixes = new Set();
+    const stemSpans = new Map();
     if (!lower) {
-      return { lower: '', stemPrefixes };
+      return { lower: '', stemPrefixes, stemSpans };
     }
-    // Extract both pure alphanumeric tokens and hyphen/underscore compounds so #reiden_vtuber indexes "vtuber"
-    const alnumMatches = lower.match(/[a-z0-9]+/g);
-    const compoundMatches = lower.match(/[a-z0-9]+(?:[-_][a-z0-9]+)+/g);
-    const addTokenPrefixes = (tok) => {
+    const addTokenPrefixes = (tok, tokStart) => {
       if (!tok || tok.length < 4) return;
       const maxP = Math.min(tok.length, 24);
       for (let len = 4; len <= maxP; len++) {
-        stemPrefixes.add(tok.slice(0, len));
+        const prefix = tok.slice(0, len);
+        stemPrefixes.add(prefix);
+        let list = stemSpans.get(prefix);
+        if (!list) {
+          list = [];
+          stemSpans.set(prefix, list);
+        }
+        list.push({ start: tokStart, end: tokStart + len });
       }
     };
-    if (alnumMatches) {
-      for (let i = 0; i < alnumMatches.length; i++) addTokenPrefixes(alnumMatches[i]);
+    // Extract both pure alphanumeric tokens and hyphen/underscore compounds with exact positions
+    const alnumRe = /[a-z0-9]+/g;
+    let m;
+    while ((m = alnumRe.exec(lower)) !== null) {
+      addTokenPrefixes(m[0], m.index);
     }
-    if (compoundMatches) {
-      for (let i = 0; i < compoundMatches.length; i++) addTokenPrefixes(compoundMatches[i]);
+    const compoundRe = /[a-z0-9]+(?:[-_][a-z0-9]+)+/g;
+    while ((m = compoundRe.exec(lower)) !== null) {
+      addTokenPrefixes(m[0], m.index);
     }
-    return { lower, stemPrefixes };
+    return { lower, stemPrefixes, stemSpans };
+  }
+
+  function isSpanStrictlyInsideLonger(span, globalSpans) {
+    const len = span.end - span.start;
+    for (let i = 0; i < globalSpans.length; i++) {
+      const g = globalSpans[i];
+      if (g.len <= len) break;
+      if (g.start <= span.start && span.end <= g.end) return true;
+    }
+    return false;
+  }
+
+  function isSpanInsideAnyGlobal(span, globalSpans) {
+    for (let i = 0; i < globalSpans.length; i++) {
+      const g = globalSpans[i];
+      if (g.start <= span.start && span.end <= g.end) return true;
+    }
+    return false;
   }
 
   function matchPageContext(pageCtx) {
@@ -16854,67 +16897,104 @@
       };
     }
 
-    const matchedSubClusters = [];
-    const macroScores = {};
+    const scCount = RAW_DB.subClusters.length;
+    const scTotals = new Array(scCount).fill(0);
+    const scTerms = new Array(scCount);
+    for (let s = 0; s < scCount; s++) scTerms[s] = [];
 
-    for (let s = 0; s < RAW_DB.subClusters.length; s++) {
-      const sc = RAW_DB.subClusters[s];
-      let totalScore = 0;
-      const matchedTerms = [];
+    for (let f = 0; f < fields.length; f++) {
+      const field = fields[f];
+      if (!field.index.lower) continue;
 
-      for (let f = 0; f < fields.length; f++) {
-        const field = fields[f];
-        if (!field.index.lower) continue;
-
-        // Collect all matched keywords in this field first
-        const fieldKwHits = [];
+      // Pass 1: Collect all exact keyword match spans across all sub-clusters in this field
+      const perScKwHits = new Array(scCount);
+      const rawGlobalSpans = [];
+      for (let s = 0; s < scCount; s++) {
+        const sc = RAW_DB.subClusters[s];
+        const hits = [];
         for (let k = 0; k < sc.keywords.length; k++) {
           const kw = sc.keywords[k];
-          if (doesKeywordMatchLowerText(kw, field.index.lower)) {
-            fieldKwHits.push(kw);
+          const spans = findKeywordMatchSpans(kw, field.index.lower);
+          if (spans.length > 0) {
+            hits.push({ kw, spans });
+            for (let spIdx = 0; spIdx < spans.length; spIdx++) {
+              const sp = spans[spIdx];
+              rawGlobalSpans.push({ start: sp.start, end: sp.end, len: sp.end - sp.start });
+            }
           }
         }
+        perScKwHits[s] = hits;
+      }
 
-        // Sort longest first so sub-phrases don't double-count as independent hits
-        if (fieldKwHits.length > 1) {
-          fieldKwHits.sort((a, b) => b.length - a.length);
+      // Pass 2: Build maximal global consumed spans sorted by length DESC, start ASC
+      rawGlobalSpans.sort((a, b) => (b.len - a.len) || (a.start - b.start));
+      const globalConsumedSpans = [];
+      for (let i = 0; i < rawGlobalSpans.length; i++) {
+        const sp = rawGlobalSpans[i];
+        let dominated = false;
+        for (let j = 0; j < globalConsumedSpans.length; j++) {
+          const g = globalConsumedSpans[j];
+          if (g.start <= sp.start && sp.end <= g.end && g.len >= sp.len) {
+            dominated = true;
+            break;
+          }
+        }
+        if (!dominated) globalConsumedSpans.push(sp);
+      }
+
+      // Pass 3: Score each sub-cluster excluding shorter sub-spans/stems inside globally consumed spans
+      for (let s = 0; s < scCount; s++) {
+        const sc = RAW_DB.subClusters[s];
+        const fieldHits = perScKwHits[s];
+        if (fieldHits.length > 1) {
+          fieldHits.sort((a, b) => b.kw.length - a.kw.length);
         }
 
         const acceptedKwInField = [];
-        for (let h = 0; h < fieldKwHits.length; h++) {
-          const kw = fieldKwHits[h];
+        for (let h = 0; h < fieldHits.length; h++) {
+          const item = fieldHits[h];
+          const kw = item.kw;
+          const hasUnconsumedSpan = item.spans.some((sp) => !isSpanStrictlyInsideLonger(sp, globalConsumedSpans));
+          if (!hasUnconsumedSpan) continue;
           const isSubsumed = acceptedKwInField.some((longer) => longer.includes(kw));
           const isMultiWord = kw.indexOf(' ') !== -1;
           if (!isSubsumed) {
             acceptedKwInField.push(kw);
-            totalScore += field.weight * (isMultiWord ? 1.75 : 1.15);
-            if (matchedTerms.length < 12) matchedTerms.push(kw);
+            scTotals[s] += field.weight * (isMultiWord ? 1.75 : 1.15);
+            if (scTerms[s].length < 12) scTerms[s].push(kw);
           } else {
-            // Minor reinforcement only; prevents a single nested phrase in description from falsely crossing 2.4
-            totalScore += field.weight * 0.2;
+            scTotals[s] += field.weight * 0.2;
           }
         }
 
-        // Collect stem matches in this field that are not already covered by an accepted keyword
+        // Stem hits only count when at least one occurrence lies outside every global exact-keyword span
         for (let stIdx = 0; stIdx < sc.stems.length; stIdx++) {
           const stem = sc.stems[stIdx];
-          if (!field.index.stemPrefixes.has(stem)) continue;
-          const coveredByKw = acceptedKwInField.some((kw) => kw.includes(stem));
-          if (coveredByKw) continue;
-          totalScore += field.weight;
-          if (matchedTerms.length < 12) matchedTerms.push(stem + '*');
+          const stSpans = field.index.stemSpans.get(stem);
+          if (!stSpans || stSpans.length === 0) continue;
+          const coveredByOwnKw = acceptedKwInField.some((kw) => kw.includes(stem));
+          if (coveredByOwnKw) continue;
+          const hasUnconsumedStem = stSpans.some((sp) => !isSpanInsideAnyGlobal(sp, globalConsumedSpans));
+          if (!hasUnconsumedStem) continue;
+          scTotals[s] += field.weight;
+          if (scTerms[s].length < 12) scTerms[s].push(stem + '*');
         }
       }
+    }
 
-      if (totalScore >= SUBCLUSTER_ACTIVATION_THRESHOLD) {
-        const roundedScore = Math.round(totalScore * 100) / 100;
+    const matchedSubClusters = [];
+    const macroScores = {};
+    for (let s = 0; s < scCount; s++) {
+      if (scTotals[s] >= SUBCLUSTER_ACTIVATION_THRESHOLD) {
+        const sc = RAW_DB.subClusters[s];
+        const roundedScore = Math.round(scTotals[s] * 100) / 100;
         matchedSubClusters.push({
           id: sc.id,
           macroId: sc.macroId,
           name: sc.name,
           registerHint: sc.registerHint,
           score: roundedScore,
-          matchedTerms
+          matchedTerms: scTerms[s]
         });
         macroScores[sc.macroId] = Math.max(macroScores[sc.macroId] || 0, roundedScore);
       }
@@ -16943,15 +17023,15 @@
     const opts = options || {};
     const pageCtx = opts.pageCtx || {};
     const manualPackIds = normalizePresetPackIds(opts.manualPackIds || []);
-    const autoPresetGlossary = !!opts.autoPresetGlossary;
     const customEntries = Array.isArray(opts.customEntries) ? opts.customEntries : [];
     const budget = (typeof opts.maxPresetEntries === 'number' && opts.maxPresetEntries > 0)
       ? Math.min(MAX_PRESET_INJECT, Math.floor(opts.maxPresetEntries))
       : MAX_PRESET_INJECT;
 
+    // Route 2: Domain macro-categories are strictly manual selection ONLY (never auto-activate unselected macros)
     const matchResult = opts.matchResult || matchPageContext(pageCtx);
-    const autoPackIds = autoPresetGlossary ? matchResult.autoMatchedMacroIds.slice() : [];
-    const activeMacroIdSet = new Set(manualPackIds.concat(autoPackIds));
+    const autoPackIds = [];
+    const activeMacroIdSet = new Set(manualPackIds);
     const activeMacroIds = [];
     for (let i = 0; i < RAW_DB.macros.length; i++) {
       const id = RAW_DB.macros[i].id;
@@ -16963,7 +17043,7 @@
     if (activeMacroIds.length === 0) {
       return {
         matchedSubClusters: matchResult.matchedSubClusters,
-        autoMatchedMacroIds: matchResult.autoMatchedMacroIds,
+        autoMatchedMacroIds: [],
         autoPackIds,
         manualPackIds,
         activeMacroIds,
@@ -17132,7 +17212,7 @@
 
     return {
       matchedSubClusters: matchResult.matchedSubClusters,
-      autoMatchedMacroIds: matchResult.autoMatchedMacroIds,
+      autoMatchedMacroIds: [],
       autoPackIds,
       manualPackIds,
       activeMacroIds,

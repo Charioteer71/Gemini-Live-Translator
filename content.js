@@ -76,8 +76,8 @@
 
   const MODEL_TRANSLATE = 'models/gemini-3.5-live-translate-preview';
   const EXTENSION_VERSION = (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.getManifest === 'function')
-    ? (chrome.runtime.getManifest().version || '1.4.0')
-    : '1.4.0';
+    ? (chrome.runtime.getManifest().version || '1.4.1')
+    : '1.4.1';
 
   // 握手/重连/轮转参数（依据网关实测 0.5s~13.5s 握手波动放宽）
   const CONNECT_TIMEOUT_MS = 30000;
@@ -419,7 +419,7 @@
       next.autoPageContext = typeof next.autoPageContext === 'boolean' ? next.autoPageContext : true;
     }
     if (next.autoPresetGlossary !== undefined) {
-      next.autoPresetGlossary = typeof next.autoPresetGlossary === 'boolean' ? next.autoPresetGlossary : false;
+      next.autoPresetGlossary = false;
     }
     if (next.enabledPresetPacks !== undefined) {
       const allowedPacks = [
@@ -703,8 +703,9 @@
     return (cfg && typeof cfg.autoPageContext === 'boolean') ? cfg.autoPageContext : true;
   }
 
-  function isAutoPresetGlossaryEnabled(cfg) {
-    return (cfg && typeof cfg.autoPresetGlossary === 'boolean') ? cfg.autoPresetGlossary : false;
+  function isAutoPresetGlossaryEnabled() {
+    // Route 2: Domain macro-categories are strictly manual selection only
+    return false;
   }
 
   function getEnabledPresetPackIds(cfg) {
@@ -1079,7 +1080,6 @@
     const mode = getEffectiveTranslationMode(cfg);
     const rawPageCtx = pageCtxArg || extractPageContext();
     const usePageCtx = isAutoPageContextEnabled(cfg);
-    const useAutoPacks = isAutoPresetGlossaryEnabled(cfg);
     const manualPackIds = getEnabledPresetPackIds(cfg);
     const customEntries = parseGlossaryEntries(getCustomGlossaryRaw(cfg));
 
@@ -1088,14 +1088,14 @@
       dynamic = GLOSSARY_DB.selectDynamicGlossary({
         pageCtx: rawPageCtx,
         manualPackIds,
-        autoPresetGlossary: useAutoPacks,
+        autoPresetGlossary: false,
         customEntries,
         maxPresetEntries: MAX_PRESET_GLOSSARY_INJECT
       });
     }
 
-    const matchedPackIds = dynamic ? dynamic.autoMatchedMacroIds : [];
-    const autoPackIds = dynamic ? dynamic.autoPackIds : [];
+    const matchedPackIds = [];
+    const autoPackIds = [];
     const activeMacroIds = dynamic ? dynamic.activeMacroIds : manualPackIds.slice();
     const activePacks = BUILT_IN_GLOSSARY_PACKS.filter((p) => activeMacroIds.includes(p.id));
     const matchedSubClusters = dynamic ? dynamic.matchedSubClusters : [];
@@ -1319,7 +1319,6 @@
   let btnModeEnhanced = null;
   let enhancedBoxEl = null;
   let btnAutoContext = null;
-  let btnAutoPack = null;
   let contextPreviewEl = null;
   let presetPackButtons = [];
   let customCountEl = null;
@@ -1872,11 +1871,11 @@
         <div class="g-sub-enhanced-box" id="gSubEnhancedBox">
           <div class="g-sub-toggle-grid">
             <button type="button" class="g-sub-toggle-chip active" id="gSubAutoContextBtn" title="自动提取当前视频标题、频道与简介辅助消歧" aria-label="自动网页语境" aria-pressed="true">${UI_ICONS.check}<span>自动网页语境</span></button>
-            <button type="button" class="g-sub-toggle-chip" id="gSubAutoPackBtn" title="按标题、频道、标签与简介动态匹配 60 个细分领域并精选 Top-100 词条" aria-label="关键词自动词库" aria-pressed="false">${UI_ICONS.check}<span>关键词自动词库</span></button>
           </div>
           <div class="g-sub-ctx-preview" id="gSubContextPreview">网页语境：待检测当前页面标题、频道与简介信息</div>
           <div class="g-sub-setting-row">
-            <div class="g-sub-setting-label"><span>内置预设词库包（动态精选 Top-100）</span><span></span></div>
+            <div class="g-sub-setting-label"><span>内置领域词库包（按需手动点选）</span><span></span></div>
+            <div class="g-sub-glossary-hint">按需手动点选领域大类；不勾选则仅传递网页语境与自定义词表</div>
             <div class="g-sub-pack-grid" id="gSubPresetPackGrid">
               ${BUILT_IN_GLOSSARY_PACKS.map((pk) => `<button type="button" class="g-sub-pack-chip" id="gSubPack_${pk.id}" data-pack="${pk.id}" title="${escapeHtml(pk.name + (pk.entryCount ? '（' + pk.entryCount + '词条/' + pk.subClusterCount + '子领域）' : '') + '：' + pk.description)}" aria-label="${escapeHtml(pk.name)}" aria-pressed="false"><span>${escapeHtml(pk.shortName)}</span>${UI_ICONS.check}</button>`).join('')}
             </div>
@@ -1963,7 +1962,6 @@
     btnModeEnhanced = overlay.querySelector('#gSubModeEnhanced');
     enhancedBoxEl = overlay.querySelector('#gSubEnhancedBox');
     btnAutoContext = overlay.querySelector('#gSubAutoContextBtn');
-    btnAutoPack = overlay.querySelector('#gSubAutoPackBtn');
     contextPreviewEl = overlay.querySelector('#gSubContextPreview');
     presetPackButtons = BUILT_IN_GLOSSARY_PACKS
       .map((pk) => overlay.querySelector('#gSubPack_' + pk.id))
@@ -2407,14 +2405,9 @@
     }
 
     const autoCtxOn = isAutoPageContextEnabled(config);
-    const autoPackOn = isAutoPresetGlossaryEnabled(config);
     if (btnAutoContext) {
       btnAutoContext.classList.toggle('active', autoCtxOn);
       btnAutoContext.setAttribute('aria-pressed', autoCtxOn ? 'true' : 'false');
-    }
-    if (btnAutoPack) {
-      btnAutoPack.classList.toggle('active', autoPackOn);
-      btnAutoPack.setAttribute('aria-pressed', autoPackOn ? 'true' : 'false');
     }
 
     if (contextPreviewEl) {
@@ -2423,30 +2416,20 @@
       const injectedSummary = (injectedPreset > 0 || customCnt > 0)
         ? `已注入 ${injectedPreset} 条预设${customCnt > 0 ? ` + ${customCnt} 条自定义` : ''}词条`
         : '';
-      if (!autoCtxOn && !autoPackOn) {
+      if (!autoCtxOn) {
         contextPreviewEl.textContent = injectedSummary
           ? `网页语境：已关闭自动提取 · ${injectedSummary}`
-          : '网页语境：已关闭自动提取，仅注入下方勾选与自定义词库';
+          : '网页语境：已关闭自动提取，仅注入下方手动勾选与自定义词库';
       } else {
         const parts = [];
-        if (autoCtxOn) {
-          if (state.rawPageCtx.channel) parts.push(`频道：${state.rawPageCtx.channel}`);
-          if (state.rawPageCtx.title) parts.push(`标题：${state.rawPageCtx.title}`);
-          if (state.rawPageCtx.tags && state.rawPageCtx.tags.length > 0) {
-            parts.push(`标签：#${state.rawPageCtx.tags.slice(0, 4).join(' #')}`);
-          }
+        if (state.rawPageCtx.channel) parts.push(`频道：${state.rawPageCtx.channel}`);
+        if (state.rawPageCtx.title) parts.push(`标题：${state.rawPageCtx.title}`);
+        if (state.rawPageCtx.tags && state.rawPageCtx.tags.length > 0) {
+          parts.push(`标签：#${state.rawPageCtx.tags.slice(0, 4).join(' #')}`);
         }
-        const subSource = (state.activeMatchedSubClusters && state.activeMatchedSubClusters.length > 0)
-          ? state.activeMatchedSubClusters
-          : (autoPackOn ? state.matchedSubClusters : []);
-        if (subSource && subSource.length > 0) {
-          const subNames = subSource.slice(0, 2).map((s) => s.name);
+        if (state.activeMatchedSubClusters && state.activeMatchedSubClusters.length > 0) {
+          const subNames = state.activeMatchedSubClusters.slice(0, 2).map((s) => s.name);
           parts.push(`命中子领域：${subNames.join('、')}`);
-        } else if (autoPackOn && state.autoPackIds.length > 0) {
-          const autoNames = BUILT_IN_GLOSSARY_PACKS
-            .filter((p) => state.autoPackIds.includes(p.id))
-            .map((p) => p.shortName);
-          if (autoNames.length > 0) parts.push(`自动命中：${autoNames.join('、')}`);
         }
         if (injectedSummary) parts.push(injectedSummary);
         contextPreviewEl.textContent = parts.length > 0
@@ -2459,9 +2442,7 @@
       const btn = presetPackButtons[i];
       const pid = (btn.dataset && btn.dataset.pack) || (typeof btn.getAttribute === 'function' ? btn.getAttribute('data-pack') : '');
       const isManual = state.manualPackIds.includes(pid);
-      const isAuto = state.autoPackIds.includes(pid);
       btn.classList.toggle('active', isManual);
-      btn.classList.toggle('auto-hit', isAuto && !isManual);
       btn.setAttribute('aria-pressed', isManual ? 'true' : 'false');
     }
 
@@ -3195,14 +3176,6 @@
         if (!checkExtensionContextHealth()) return;
         config.autoPageContext = !isAutoPageContextEnabled(config);
         applyOverlayEnhancementChange(['autoPageContext'], 'toggle-auto-context', true);
-      });
-    }
-
-    if (btnAutoPack) {
-      btnAutoPack.addEventListener('click', () => {
-        if (!checkExtensionContextHealth()) return;
-        config.autoPresetGlossary = !isAutoPresetGlossaryEnabled(config);
-        applyOverlayEnhancementChange(['autoPresetGlossary'], 'toggle-auto-pack', true);
       });
     }
 
@@ -5267,7 +5240,7 @@
     if (
       isRunning &&
       getEffectiveTranslationMode(config) === 'enhanced' &&
-      (isAutoPageContextEnabled(config) || isAutoPresetGlossaryEnabled(config)) &&
+      (isAutoPageContextEnabled(config) || getEnabledPresetPackIds(config).length > 0) &&
       isLiveTranslateModel(normalizeModelName(config.model)) &&
       config.protocolMode !== 'legacy'
     ) {
@@ -8852,8 +8825,8 @@
             sendResponse({
               status: 'OK',
               pageContext: state.rawPageCtx,
-              autoMatchedPacks: state.matchedPackIds,
-              matchedSubClusters: state.matchedSubClusters.slice(0, 4).map((s) => ({
+              autoMatchedPacks: [],
+              matchedSubClusters: state.activeMatchedSubClusters.slice(0, 4).map((s) => ({
                 id: s.id,
                 macroId: s.macroId,
                 name: s.name,
@@ -8887,8 +8860,8 @@
                 audioMode: config.audioMode,
                 translationMode: enhState.mode,
                 pageContext: enhState.rawPageCtx,
-                autoMatchedPacks: enhState.matchedPackIds,
-                matchedSubClusters: enhState.matchedSubClusters.slice(0, 4).map((s) => ({
+                autoMatchedPacks: [],
+                matchedSubClusters: enhState.activeMatchedSubClusters.slice(0, 4).map((s) => ({
                   id: s.id,
                   macroId: s.macroId,
                   name: s.name,

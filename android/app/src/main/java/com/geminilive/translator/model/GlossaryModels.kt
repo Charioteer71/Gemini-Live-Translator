@@ -62,7 +62,7 @@ data class SubCluster(
 
 data class GlossaryDatabase(
     @SerializedName("version")
-    val version: String = "1.4.0",
+    val version: String = "1.4.1",
     @SerializedName("schemaVersion")
     val schemaVersion: Int = 3,
     @SerializedName("maxPresetGlossaryInject")

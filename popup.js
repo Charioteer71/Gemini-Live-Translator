@@ -465,7 +465,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   const tabStatusIcon = document.getElementById('tabStatusIcon');
   const tabStatusText = document.getElementById('tabStatusText');
   let latestTabPageContext = null;
-  let latestTabAutoPacks = [];
   let latestTabMatchedSubClusters = [];
   let syncPopupEnhancedUI = () => {};
 
@@ -524,15 +523,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (st.pageContext && typeof st.pageContext === 'object') {
           latestTabPageContext = st.pageContext;
         }
-        if (Array.isArray(st.autoMatchedPacks) && st.autoMatchedPacks.length > 0) {
-          latestTabAutoPacks = normalizePresetPackIds(st.autoMatchedPacks);
-        } else if (latestTabPageContext) {
-          latestTabAutoPacks = matchAutoPresetPackIds(latestTabPageContext);
-        }
         if (Array.isArray(st.matchedSubClusters) && st.matchedSubClusters.length > 0) {
           latestTabMatchedSubClusters = st.matchedSubClusters;
-        } else if (latestTabPageContext && GLOSSARY_DB && typeof GLOSSARY_DB.matchPageContext === 'function') {
-          latestTabMatchedSubClusters = GLOSSARY_DB.matchPageContext(latestTabPageContext).matchedSubClusters;
         } else {
           latestTabMatchedSubClusters = [];
         }
@@ -542,10 +534,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const fbCtx = buildFallbackContextFromTabTitle(tab.title);
         if (fbCtx) {
           latestTabPageContext = fbCtx;
-          latestTabAutoPacks = matchAutoPresetPackIds(fbCtx);
-          latestTabMatchedSubClusters = (GLOSSARY_DB && typeof GLOSSARY_DB.matchPageContext === 'function')
-            ? GLOSSARY_DB.matchPageContext(fbCtx).matchedSubClusters
-            : [];
+          latestTabMatchedSubClusters = [];
           syncPopupEnhancedUI();
         }
       }
@@ -658,7 +647,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   const translationModeHint = document.getElementById('translationModeHint');
   const enhancedConfigPanel = document.getElementById('enhancedConfigPanel');
   const btnAutoPageContext = document.getElementById('btnAutoPageContext');
-  const btnAutoPresetGlossary = document.getElementById('btnAutoPresetGlossary');
   const popupContextPreview = document.getElementById('popupContextPreview');
   const presetActiveSummary = document.getElementById('presetActiveSummary');
   const customGlossaryInput = document.getElementById('customGlossaryInput');
@@ -674,7 +662,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let currentTranslationMode = 'standard';
   let currentAutoPageContext = true;
-  let currentAutoPresetGlossary = false;
   let currentEnabledPresetPacks = [];
   let hasEnhancementControls = !!(btnModeStandard && btnModeEnhanced);
 
@@ -1134,7 +1121,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     currentTranslationMode = nextCfg.translationMode === 'enhanced' ? 'enhanced' : 'standard';
     currentAutoPageContext = typeof nextCfg.autoPageContext === 'boolean' ? nextCfg.autoPageContext : true;
-    currentAutoPresetGlossary = typeof nextCfg.autoPresetGlossary === 'boolean' ? nextCfg.autoPresetGlossary : false;
     if (Array.isArray(nextCfg.enabledPresetPacks)) {
       currentEnabledPresetPacks = normalizePresetPackIds(nextCfg.enabledPresetPacks);
     } else {
@@ -1172,35 +1158,21 @@ document.addEventListener('DOMContentLoaded', async () => {
       btnAutoPageContext.classList.toggle('active', currentAutoPageContext);
       btnAutoPageContext.setAttribute('aria-pressed', currentAutoPageContext ? 'true' : 'false');
     }
-    if (btnAutoPresetGlossary) {
-      btnAutoPresetGlossary.classList.toggle('active', currentAutoPresetGlossary);
-      btnAutoPresetGlossary.setAttribute('aria-pressed', currentAutoPresetGlossary ? 'true' : 'false');
-    }
 
     const customEntriesNow = customGlossaryInput ? parseGlossaryEntries(customGlossaryInput.value) : [];
     const dynamicSelection = (GLOSSARY_DB && typeof GLOSSARY_DB.selectDynamicGlossary === 'function')
       ? GLOSSARY_DB.selectDynamicGlossary({
         pageCtx: latestTabPageContext || {},
         manualPackIds: currentEnabledPresetPacks,
-        autoPresetGlossary: currentAutoPresetGlossary,
+        autoPresetGlossary: false,
         customEntries: customEntriesNow,
         maxPresetEntries: MAX_PRESET_GLOSSARY_INJECT
       })
       : null;
 
-    const effectiveAutoPacks = currentAutoPresetGlossary
-      ? ((latestTabAutoPacks && latestTabAutoPacks.length > 0)
-        ? latestTabAutoPacks
-        : (dynamicSelection ? dynamicSelection.autoMatchedMacroIds : []))
-      : [];
-
     const effectiveMatchedSubs = (dynamicSelection && dynamicSelection.activeMatchedSubClusters.length > 0)
       ? dynamicSelection.activeMatchedSubClusters
-      : (currentAutoPresetGlossary
-        ? ((latestTabMatchedSubClusters && latestTabMatchedSubClusters.length > 0)
-          ? latestTabMatchedSubClusters
-          : (dynamicSelection ? dynamicSelection.matchedSubClusters : []))
-        : []);
+      : [];
 
     if (popupContextPreview) {
       const injectedPreset = dynamicSelection ? dynamicSelection.injectedPresetCount : 0;
@@ -1209,27 +1181,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         ? `已注入 ${injectedPreset} 条预设${customCnt > 0 ? ` + ${customCnt} 条自定义` : ''}词条`
         : '';
 
-      if (!currentAutoPageContext && !currentAutoPresetGlossary) {
+      if (!currentAutoPageContext) {
         popupContextPreview.textContent = injectedLabel
           ? `网页语境：已关闭自动网页提取 · ${injectedLabel}`
-          : '网页语境：已关闭自动网页提取，仅注入勾选的预设包与自定义词条。';
+          : '网页语境：已关闭自动网页提取，仅注入手动勾选的预设包与自定义词条。';
       } else if (latestTabPageContext && (latestTabPageContext.title || latestTabPageContext.channel || latestTabPageContext.description)) {
         const parts = [];
-        if (currentAutoPageContext) {
-          if (latestTabPageContext.channel) parts.push(`频道：${latestTabPageContext.channel}`);
-          if (latestTabPageContext.title) parts.push(`标题：${latestTabPageContext.title}`);
-          if (Array.isArray(latestTabPageContext.tags) && latestTabPageContext.tags.length > 0) {
-            parts.push(`标签：#${latestTabPageContext.tags.slice(0, 4).join(' #')}`);
-          }
+        if (latestTabPageContext.channel) parts.push(`频道：${latestTabPageContext.channel}`);
+        if (latestTabPageContext.title) parts.push(`标题：${latestTabPageContext.title}`);
+        if (Array.isArray(latestTabPageContext.tags) && latestTabPageContext.tags.length > 0) {
+          parts.push(`标签：#${latestTabPageContext.tags.slice(0, 4).join(' #')}`);
         }
         if (effectiveMatchedSubs.length > 0) {
           const subNames = effectiveMatchedSubs.slice(0, 2).map((s) => s.name);
           parts.push(`命中子领域：${subNames.join('、')}`);
-        } else if (currentAutoPresetGlossary && effectiveAutoPacks.length > 0) {
-          const names = BUILT_IN_GLOSSARY_PACKS
-            .filter((p) => effectiveAutoPacks.includes(p.id))
-            .map((p) => p.shortName);
-          if (names.length > 0) parts.push(`自动命中：${names.join('、')}`);
         }
         if (injectedLabel) parts.push(injectedLabel);
         popupContextPreview.textContent = parts.length > 0
@@ -1246,14 +1211,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
-    const autoSet = currentAutoPresetGlossary ? new Set(effectiveAutoPacks) : new Set();
     for (let i = 0; i < presetPackCards.length; i++) {
       const card = presetPackCards[i];
       const pid = (card.dataset && card.dataset.pack) || (typeof card.getAttribute === 'function' ? card.getAttribute('data-pack') : '');
       const isManual = currentEnabledPresetPacks.includes(pid);
-      const isAuto = autoSet.has(pid);
       card.classList.toggle('active', isManual);
-      card.classList.toggle('auto-hit', isAuto && !isManual);
       card.setAttribute('aria-pressed', isManual ? 'true' : 'false');
       const metaEl = card.querySelector('.pack-card-meta');
       const packDef = BUILT_IN_GLOSSARY_PACKS.find((p) => p.id === pid);
@@ -1262,17 +1224,12 @@ document.addEventListener('DOMContentLoaded', async () => {
           ? packDef.entryCount
           : (Array.isArray(packDef.entries) ? packDef.entries.length : 0);
         const countStr = `${totalEntries} 词条`;
-        metaEl.textContent = isManual
-          ? `${countStr} · 已勾选`
-          : (isAuto ? `${countStr} · 自动命中` : countStr);
+        metaEl.textContent = isManual ? `${countStr} · 已勾选` : countStr;
       }
     }
 
     if (presetActiveSummary) {
-      const autoExtra = Array.from(autoSet).filter((id) => !currentEnabledPresetPacks.includes(id)).length;
-      presetActiveSummary.textContent = autoExtra > 0
-        ? `已选 ${currentEnabledPresetPacks.length} 个包 (+${autoExtra} 自动)`
-        : `已选 ${currentEnabledPresetPacks.length} 个包`;
+      presetActiveSummary.textContent = `已选 ${currentEnabledPresetPacks.length} 个包`;
     }
 
     if (customGlossaryCount && customGlossaryInput) {
@@ -1384,23 +1341,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       syncPopupEnhancedUI();
       invalidateStaleTestResult();
       notifyActiveTabDebounced({ autoPageContext: currentAutoPageContext });
-    });
-  }
-
-  if (btnAutoPresetGlossary) {
-    btnAutoPresetGlossary.addEventListener('click', () => {
-      currentAutoPresetGlossary = !currentAutoPresetGlossary;
-      if (latestTabPageContext) {
-        if (!Array.isArray(latestTabAutoPacks) || latestTabAutoPacks.length === 0) {
-          latestTabAutoPacks = matchAutoPresetPackIds(latestTabPageContext);
-        }
-        if ((!Array.isArray(latestTabMatchedSubClusters) || latestTabMatchedSubClusters.length === 0) && GLOSSARY_DB && typeof GLOSSARY_DB.matchPageContext === 'function') {
-          latestTabMatchedSubClusters = GLOSSARY_DB.matchPageContext(latestTabPageContext).matchedSubClusters;
-        }
-      }
-      syncPopupEnhancedUI();
-      invalidateStaleTestResult();
-      notifyActiveTabDebounced({ autoPresetGlossary: currentAutoPresetGlossary });
     });
   }
 
@@ -1574,7 +1514,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (hasEnhancementControls) {
       newConfig.translationMode = currentTranslationMode;
       newConfig.autoPageContext = currentAutoPageContext;
-      newConfig.autoPresetGlossary = currentAutoPresetGlossary;
+      newConfig.autoPresetGlossary = false;
       newConfig.enabledPresetPacks = currentEnabledPresetPacks.slice();
       if (customGlossaryInput) {
         newConfig.customGlossary = customGlossaryInput.value;
@@ -1839,7 +1779,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             ? GLOSSARY_DB.selectDynamicGlossary({
               pageCtx: latestTabPageContext || {},
               manualPackIds: currentEnabledPresetPacks,
-              autoPresetGlossary: currentAutoPresetGlossary,
+              autoPresetGlossary: false,
               customEntries,
               maxPresetEntries: MAX_PRESET_GLOSSARY_INJECT
             })

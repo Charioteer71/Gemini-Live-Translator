@@ -33,13 +33,16 @@ class ContextFusionEngineTest {
 
     private fun singleAppConfig(
         pkg: String = "",
-        label: String = ""
+        label: String = "",
+        manualPacks: List<String> = emptyList(),
+        enableTranscriptAuto: Boolean = false
     ): AppConfig = AppConfig(
         translationMode = TranslationMode.ENHANCED,
         autoPageContext = true,
-        autoPresetGlossary = true,
+        autoPresetGlossary = false,
         enableMediaSessionContext = true,
-        enableTranscriptAutoMatch = true,
+        enableTranscriptAutoMatch = enableTranscriptAuto,
+        enabledPresetPacks = manualPacks,
         targetAppPackage = pkg,
         targetAppLabel = label
     )
@@ -87,7 +90,11 @@ class ContextFusionEngineTest {
         assertTrue(blankTargetState.effectivePageContext.isEmpty())
 
         // Lock to YouTube -> selects ONLY YouTube, 100% ignoring NetEase Music and Bilibili
-        val ytCfg = singleAppConfig(pkg = "com.google.android.youtube", label = "YouTube")
+        val ytCfg = singleAppConfig(
+            pkg = "com.google.android.youtube",
+            label = "YouTube",
+            manualPacks = listOf("ai_tech")
+        )
         val ytState = fusion.resolve(ytCfg)
 
         assertEquals(ContextSourceKind.MEDIA_SESSION, ytState.primarySource)
@@ -97,11 +104,15 @@ class ContextFusionEngineTest {
         assertEquals("Building Autonomous Coding Agents with Claude Code & MCP", ytState.effectivePageContext.title)
         assertEquals("Anthropic", ytState.effectivePageContext.channel)
 
+        val ytMatch = glossaryEngine.matchPageContext(ytState.effectivePageContext)
+        assertTrue("ai_tech" in ytMatch.autoMatchedMacroIds)
+        assertTrue(ytMatch.matchedSubClusters.any { it.id == "ai_agents_context" })
+        assertFalse("Must ignore NetEase VTuber track", "vtuber_acgn" in ytMatch.autoMatchedMacroIds)
+        assertFalse("Must ignore Bilibili War Thunder track", "gaming_esports_sim" in ytMatch.autoMatchedMacroIds)
+
         val ytSelection = glossaryEngine.selectDynamicGlossary(ytCfg, ytState.effectivePageContext)
-        assertTrue("ai_tech" in ytSelection.autoMatchedMacroIds)
-        assertTrue(ytSelection.matchedSubClusters.any { it.id == "ai_agents_context" })
-        assertFalse("Must ignore NetEase VTuber track", "vtuber_acgn" in ytSelection.autoMatchedMacroIds)
-        assertFalse("Must ignore Bilibili War Thunder track", "gaming_esports_sim" in ytSelection.autoMatchedMacroIds)
+        assertEquals(listOf("ai_tech"), ytSelection.activeMacroIds)
+        assertTrue(ytSelection.activeMatchedSubClusters.any { it.id == "ai_agents_context" })
     }
 
     @Test
@@ -131,7 +142,11 @@ class ContextFusionEngineTest {
             )
         )
 
-        val ytCfg = singleAppConfig(pkg = "com.google.android.youtube", label = "YouTube")
+        val ytCfg = singleAppConfig(
+            pkg = "com.google.android.youtube",
+            label = "YouTube",
+            enableTranscriptAuto = true
+        )
         assertEquals("Evening Casual Stream #1", fusion.resolve(ytCfg).effectivePageContext.title)
 
         // Feed L3 Soviet transcript while locked on generic YouTube stream
@@ -146,8 +161,19 @@ class ContextFusionEngineTest {
         )
         assertEquals(ContextSourceKind.TRANSCRIPT_ADAPTIVE, fusion.resolve(ytCfg).primarySource)
 
+        // Under Route 2 default (enableTranscriptAutoMatch = false), L3 NEVER activates
+        assertEquals(
+            ContextSourceKind.MEDIA_SESSION,
+            fusion.resolve(ytCfg.copy(enableTranscriptAutoMatch = false)).primarySource
+        )
+
         // Switch locked target app to Bilibili -> immediately picks Bilibili metadata AND resets L3 buffer
-        val biliCfg = singleAppConfig(pkg = "tv.danmaku.bili", label = "哔哩哔哩")
+        val biliCfg = singleAppConfig(
+            pkg = "tv.danmaku.bili",
+            label = "哔哩哔哩",
+            manualPacks = listOf("vtuber_acgn"),
+            enableTranscriptAuto = true
+        )
         val biliState = fusion.resolve(biliCfg)
         assertEquals(ContextSourceKind.MEDIA_SESSION, biliState.primarySource)
         assertEquals("哔哩哔哩", biliState.activeAppLabel)
@@ -155,10 +181,11 @@ class ContextFusionEngineTest {
         assertFalse(biliState.effectivePageContext.description.contains("Gosplan"))
 
         val biliSel = glossaryEngine.selectDynamicGlossary(biliCfg, biliState.effectivePageContext)
-        assertTrue("vtuber_acgn" in biliSel.autoMatchedMacroIds)
+        assertEquals(listOf("vtuber_acgn"), biliSel.activeMacroIds)
+        assertTrue(biliSel.activeMatchedSubClusters.any { it.macroId == "vtuber_acgn" })
 
         // Switching back to an app with no MediaSession proves L3 buffer was cleared
-        val emptyAppCfg = singleAppConfig(pkg = "com.example.empty", label = "EmptyApp")
+        val emptyAppCfg = singleAppConfig(pkg = "com.example.empty", label = "EmptyApp", enableTranscriptAuto = true)
         assertEquals(ContextSourceKind.NONE, fusion.resolve(emptyAppCfg).primarySource)
     }
 
@@ -193,22 +220,30 @@ class ContextFusionEngineTest {
             )
         )
 
-        val discordCfg = singleAppConfig(pkg = "com.discord", label = "Discord")
+        val discordCfg = singleAppConfig(
+            pkg = "com.discord",
+            label = "Discord",
+            manualPacks = listOf("gaming_esports_sim")
+        )
         val state = fusion.resolve(discordCfg)
 
         assertEquals(ContextSourceKind.NOTIFICATION, state.primarySource)
         assertEquals("通话/通知", state.sourceLabel)
         assertEquals("Discord", state.activeAppLabel)
 
+        val match = glossaryEngine.matchPageContext(state.effectivePageContext)
+        assertTrue("gaming_esports_sim" in match.autoMatchedMacroIds)
         val selection = glossaryEngine.selectDynamicGlossary(discordCfg, state.effectivePageContext)
-        assertTrue("gaming_esports_sim" in selection.autoMatchedMacroIds)
+        assertEquals(listOf("gaming_esports_sim"), selection.activeMacroIds)
+        assertTrue(selection.activeMatchedSubClusters.any { it.macroId == "gaming_esports_sim" })
     }
 
     @Test
-    fun `locked app with no MediaSession uses L3 adaptive transcript with threshold ge 3_6 and 45s cooldown`() {
+    fun `L3 adaptive transcript stays disabled under Route 2 default and enforces threshold plus cooldown when opted in`() {
         var fakeNow = 100_000L
         val fusion = ContextFusionEngine(glossaryEngine) { fakeNow }
-        val xCfg = singleAppConfig(pkg = "com.twitter.android", label = "X")
+        val xCfgRoute2 = singleAppConfig(pkg = "com.twitter.android", label = "X", enableTranscriptAuto = false)
+        val xCfgOptIn = xCfgRoute2.copy(enableTranscriptAutoMatch = true)
 
         // 1) Single stray word in transcript (description score ~1.38 < 3.6) must NOT trigger
         val strayChanged = fusion.onTranscriptChunk(
@@ -218,9 +253,9 @@ class ContextFusionEngineTest {
             nowMs = fakeNow
         )
         assertFalse("Single stray word must never trigger L3 adaptive switch", strayChanged)
-        assertEquals(ContextSourceKind.NONE, fusion.resolve(xCfg).primarySource)
+        assertEquals(ContextSourceKind.NONE, fusion.resolve(xCfgOptIn).primarySource)
 
-        // 2) High-confidence Soviet economy transcript crosses >= 3.6 -> activates history_politics_econ
+        // 2) High-confidence Soviet economy transcript crosses >= 3.6
         fakeNow += 5_000L
         val sovietChanged = fusion.onTranscriptChunk(
             original = "What was the logic of the Soviet economy under Gorbachev, Gosplan, and Perestroika?",
@@ -228,14 +263,17 @@ class ContextFusionEngineTest {
             glossaryEngine = glossaryEngine,
             nowMs = fakeNow
         )
-        assertTrue("High-confidence Soviet transcript must trigger L3 switch", sovietChanged)
-        val sovietState = fusion.resolve(xCfg)
+        assertTrue("High-confidence Soviet transcript must trigger L3 state update", sovietChanged)
+        // Route 2 default (enableTranscriptAutoMatch = false) NEVER activates TRANSCRIPT_ADAPTIVE
+        assertEquals(ContextSourceKind.NONE, fusion.resolve(xCfgRoute2).primarySource)
+
+        val sovietState = fusion.resolve(xCfgOptIn)
         assertEquals(ContextSourceKind.TRANSCRIPT_ADAPTIVE, sovietState.primarySource)
         assertEquals("语音自适应", sovietState.sourceLabel)
         assertEquals("X", sovietState.activeAppLabel)
-        val sovietSel = glossaryEngine.selectDynamicGlossary(xCfg, sovietState.effectivePageContext)
-        assertTrue("history_politics_econ" in sovietSel.autoMatchedMacroIds)
-        assertTrue(sovietSel.matchedSubClusters.any { it.id == "soviet_cold_war_history" })
+        val sovietMatch = glossaryEngine.matchPageContext(sovietState.effectivePageContext)
+        assertTrue("history_politics_econ" in sovietMatch.autoMatchedMacroIds)
+        assertTrue(sovietMatch.matchedSubClusters.any { it.id == "soviet_cold_war_history" })
 
         // 3) 10 seconds later (within 45s cooldown), abrupt AI/LLM topic arrives -> cooldown blocks switch
         fakeNow += 10_000L
@@ -258,12 +296,16 @@ class ContextFusionEngineTest {
             nowMs = fakeNow
         )
         assertTrue("Topic switch after 45s cooldown must succeed", switchedAfterCooldown)
-        val aiState = fusion.resolve(xCfg)
-        val aiSel = glossaryEngine.selectDynamicGlossary(xCfg, aiState.effectivePageContext)
-        assertTrue("ai_tech" in aiSel.autoMatchedMacroIds)
+        val aiState = fusion.resolve(xCfgOptIn)
+        val aiMatch = glossaryEngine.matchPageContext(aiState.effectivePageContext)
+        assertTrue("ai_tech" in aiMatch.autoMatchedMacroIds)
 
         // 5) Media title switch on the locked app resets the L3 transcript buffer
-        val ytCfg = singleAppConfig(pkg = "com.google.android.youtube", label = "YouTube")
+        val ytCfg = singleAppConfig(
+            pkg = "com.google.android.youtube",
+            label = "YouTube",
+            enableTranscriptAuto = true
+        )
         fusion.resolve(ytCfg) // track YouTube
         fusion.updateMediaSnapshots(
             listOf(

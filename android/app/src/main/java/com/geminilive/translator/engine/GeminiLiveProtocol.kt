@@ -385,7 +385,7 @@ object GeminiLiveProtocol {
         val selection = glossaryEngine.selectDynamicGlossary(
             pageCtx = pageCtx,
             manualPackIds = cfg.enabledPresetPacks,
-            autoPresetGlossary = cfg.autoPresetGlossary,
+            autoPresetGlossary = false,
             customEntries = customEntries,
             maxPresetEntries = MAX_PRESET_GLOSSARY_INJECT
         )

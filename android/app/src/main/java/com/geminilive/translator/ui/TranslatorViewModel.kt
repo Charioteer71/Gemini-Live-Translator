@@ -181,7 +181,8 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
                 runtime.updateConfig { cfg ->
                     cfg.copy(
                         translationMode = TranslationMode.ENHANCED,
-                        autoPresetGlossary = true
+                        autoPresetGlossary = false,
+                        enableTranscriptAutoMatch = false
                     )
                 }
             }
@@ -325,15 +326,17 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun updateTranslationMode(mode: TranslationMode) {
-        runtime.updateConfig { it.copy(translationMode = mode) }
+        runtime.updateConfig {
+            it.copy(
+                translationMode = mode,
+                autoPresetGlossary = false,
+                enableTranscriptAutoMatch = false
+            )
+        }
     }
 
     fun updateManualContext(contextText: String) {
         runtime.updateConfig { it.copy(manualContext = contextText) }
-    }
-
-    fun updateAutoPresetGlossary(enabled: Boolean) {
-        runtime.updateConfig { it.copy(autoPresetGlossary = enabled) }
     }
 
     fun updateEnableMediaSessionContext(enabled: Boolean) {
@@ -341,10 +344,6 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
         if (enabled) {
             refreshSystemContextNow()
         }
-    }
-
-    fun updateEnableTranscriptAutoMatch(enabled: Boolean) {
-        runtime.updateConfig { it.copy(enableTranscriptAutoMatch = enabled) }
     }
 
     fun togglePresetPack(packId: String) {

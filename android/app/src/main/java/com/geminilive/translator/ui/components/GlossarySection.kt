@@ -67,9 +67,7 @@ fun GlossarySection(
     glossaryActionMessage: String?,
     onTranslationModeChange: (TranslationMode) -> Unit,
     onManualContextChange: (String) -> Unit,
-    onAutoPresetGlossaryChange: (Boolean) -> Unit,
     onEnableMediaSessionContextChange: (Boolean) -> Unit,
-    onEnableTranscriptAutoMatchChange: (Boolean) -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
     onOpenAppDetailsSettings: () -> Unit,
     onClearAutoContext: () -> Unit,
@@ -85,13 +83,7 @@ fun GlossarySection(
     val macros = remember(glossaryDb.macros) {
         if (glossaryDb.macros.isNotEmpty()) glossaryDb.macros else FALLBACK_MACROS
     }
-    val autoHitSet = remember(selection) {
-        (selection.autoPackIds + selection.autoMatchedMacroIds).toSet()
-    }
     val manualSet = remember(config.enabledPresetPacks) { config.enabledPresetPacks.toSet() }
-    val autoOnlyCount = remember(autoHitSet, manualSet) {
-        autoHitSet.count { it !in manualSet }
-    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -147,7 +139,7 @@ fun GlossarySection(
 
         Text(
             text = if (isEnhanced) {
-                "严格单应用语境感知，结合媒体会话与语音内容动态精选 Top-$MAX_PRESET_GLOSSARY_INJECT 术语注入，自定义术语始终保持最高优先级。"
+                "严格单应用媒体语境感知，结合手动勾选的领域大类动态精选 Top-$MAX_PRESET_GLOSSARY_INJECT 术语注入，自定义术语始终保持最高优先级。"
             } else {
                 "不注入额外语境与术语表，使用原生纯净同传基线。"
             },
@@ -172,17 +164,17 @@ fun GlossarySection(
                     LiveContextPreviewCard(
                         contextFusion = contextFusion,
                         selection = selection,
+                        manualPackCount = manualSet.size,
                         customEntryCount = customEntryCount,
                         onRefresh = onRefreshAutoContext,
                         onClearAutoContext = onClearAutoContext
                     )
 
-                    // 2. Single-App Context Layers (L1 + L3) + Restricted Settings Guide
+                    // 2. Single-App L1 Media Context + Restricted Settings Guide
                     ContextLayersControlGroup(
                         config = config,
                         permissions = contextPermissions,
                         onEnableMediaSessionChange = onEnableMediaSessionContextChange,
-                        onEnableTranscriptAutoMatchChange = onEnableTranscriptAutoMatchChange,
                         onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
                         onOpenAppDetailsSettings = onOpenAppDetailsSettings
                     )
@@ -229,93 +221,35 @@ fun GlossarySection(
                         )
                     }
 
-                    // 4. Auto preset glossary switch
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (config.autoPresetGlossary) {
-                            TranslatorColors.EmeraldAccentDim
-                        } else {
-                            TranslatorColors.InputSurface
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (config.autoPresetGlossary) {
-                                TranslatorColors.BorderEmerald.copy(alpha = 0.65f)
-                            } else {
-                                TranslatorColors.BorderSubtle
-                            }
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onAutoPresetGlossaryChange(!config.autoPresetGlossary) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 10.dp)
-                            ) {
-                                Text(
-                                    text = "关键词自动词库",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (config.autoPresetGlossary) {
-                                        TranslatorColors.EmeraldTextSoft
-                                    } else {
-                                        TranslatorColors.TextPrimary
-                                    }
-                                )
-                                Text(
-                                    text = "命中跨应用语境或手动语境中的中英日关键词与词干时，自动注入对应领域词库",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TranslatorColors.TextMuted
-                                )
-                            }
-                            Switch(
-                                checked = config.autoPresetGlossary,
-                                onCheckedChange = onAutoPresetGlossaryChange,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = TranslatorColors.TextPrimary,
-                                    checkedTrackColor = TranslatorColors.EmeraldAccent,
-                                    uncheckedThumbColor = TranslatorColors.TextMuted,
-                                    uncheckedTrackColor = TranslatorColors.CardSurface
-                                )
-                            )
-                        }
-                    }
-
-                    // 5. 6 Macro Preset Pack cards in crisp 2x3 grid
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // 4. 6 Macro Preset Pack cards in crisp 2x3 grid (manual toggle ONLY)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "内置预设词库包（动态精选 Top-$MAX_PRESET_GLOSSARY_INJECT）",
+                                text = "领域词库大类（动态精选 Top-$MAX_PRESET_GLOSSARY_INJECT）",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = TranslatorColors.TextSecondary,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = buildString {
-                                    append("已选 ${manualSet.size}")
-                                    if (autoOnlyCount > 0) {
-                                        append(" · 命中 $autoOnlyCount")
-                                    }
-                                },
+                                text = "已选 ${manualSet.size}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (autoOnlyCount > 0) {
-                                    TranslatorColors.EmeraldTextSoft
+                                color = if (manualSet.isNotEmpty()) {
+                                    TranslatorColors.SkyTextSoft
                                 } else {
                                     TranslatorColors.TextMuted
                                 }
                             )
                         }
+
+                        Text(
+                            text = "按需手动点选领域大类；不勾选则仅传递媒体语境与自定义词表",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TranslatorColors.TextMuted
+                        )
 
                         val rows = remember(macros) { macros.chunked(2) }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -326,12 +260,9 @@ fun GlossarySection(
                                 ) {
                                     rowPacks.forEach { pack ->
                                         val isManual = pack.id in manualSet
-                                        val isAutoHit = pack.id in autoHitSet
                                         PresetPackCard(
                                             pack = pack,
                                             isManualActive = isManual,
-                                            isAutoHit = isAutoHit,
-                                            autoInjectionEnabled = config.autoPresetGlossary,
                                             onClick = { onTogglePresetPack(pack.id) },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -429,6 +360,7 @@ fun GlossarySection(
 private fun LiveContextPreviewCard(
     contextFusion: ContextFusionState,
     selection: DynamicGlossarySelection,
+    manualPackCount: Int,
     customEntryCount: Int,
     onRefresh: () -> Unit,
     onClearAutoContext: () -> Unit
@@ -439,16 +371,11 @@ private fun LiveContextPreviewCard(
     val sourceLabel = contextFusion.sourceLabel
         .ifBlank { source.defaultLabel }
         .ifBlank { "待检测" }
-    val activeClusters = if (selection.activeMatchedSubClusters.isNotEmpty()) {
-        selection.activeMatchedSubClusters
-    } else {
-        selection.matchedSubClusters
-    }
+    val activeClusters = selection.activeMatchedSubClusters
 
     val isAutoSource = source in setOf(
         ContextSourceKind.MEDIA_SESSION,
-        ContextSourceKind.NOTIFICATION,
-        ContextSourceKind.TRANSCRIPT_ADAPTIVE
+        ContextSourceKind.NOTIFICATION
     )
     val badgeBg = when {
         isAutoSource -> TranslatorColors.EmeraldAccentDim
@@ -616,12 +543,15 @@ private fun LiveContextPreviewCard(
 
             HorizontalDivider(color = TranslatorColors.BorderSubtle, thickness = 1.dp)
 
-            val clusterText = if (activeClusters.isNotEmpty()) {
-                activeClusters.take(4).joinToString("、") { it.name.ifBlank { it.id } }
-            } else if (selection.injectedPresetCount > 0) {
-                "按已选词库包均衡精选"
-            } else {
-                "暂无命中子领域"
+            val clusterText = when {
+                activeClusters.isNotEmpty() ->
+                    activeClusters.take(4).joinToString("、") { it.name.ifBlank { it.id } }
+                manualPackCount == 0 ->
+                    "未勾选领域大类（仅传递媒体语境与自定义词表）"
+                selection.injectedPresetCount > 0 ->
+                    "按已选词库包均衡精选"
+                else ->
+                    "暂无命中子领域"
             }
             Text(
                 text = "命中子领域：$clusterText",
@@ -646,7 +576,6 @@ private fun ContextLayersControlGroup(
     config: AppConfig,
     permissions: ContextPermissionState,
     onEnableMediaSessionChange: (Boolean) -> Unit,
-    onEnableTranscriptAutoMatchChange: (Boolean) -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
     onOpenAppDetailsSettings: () -> Unit
 ) {
@@ -656,7 +585,7 @@ private fun ContextLayersControlGroup(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "单应用自动语境源",
+            text = "单应用媒体语境源",
             style = MaterialTheme.typography.labelLarge,
             color = TranslatorColors.TextSecondary
         )
@@ -759,17 +688,6 @@ private fun ContextLayersControlGroup(
             } else {
                 null
             }
-        )
-
-        // L3: Zero-Permission Adaptive Transcript Matching on Pure Single-App Stream
-        ContextLayerToggleRow(
-            title = "L3 语音内容自适应匹配",
-            subtitle = "零权限兜底：基于单应用纯净语音流，当媒体会话未命中语境时依据高置信度实时对话内容自动切换领域词库",
-            checked = config.enableTranscriptAutoMatch,
-            onCheckedChange = onEnableTranscriptAutoMatchChange,
-            statusLabel = "零权限",
-            statusGranted = true,
-            onStatusClick = null
         )
     }
 }
@@ -912,40 +830,30 @@ private fun ModeSegmentButton(
 private fun PresetPackCard(
     pack: MacroCategory,
     isManualActive: Boolean,
-    isAutoHit: Boolean,
-    autoInjectionEnabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isAutoOnly = !isManualActive && isAutoHit
-
-    val containerColor = when {
-        isManualActive -> TranslatorColors.SkyAccentDim
-        isAutoOnly -> TranslatorColors.EmeraldAccentDim
-        else -> TranslatorColors.InputSurface
+    val containerColor = if (isManualActive) {
+        TranslatorColors.SkyAccentDim
+    } else {
+        TranslatorColors.InputSurface
     }
-    val borderColor = when {
-        isManualActive -> TranslatorColors.BorderSky
-        isAutoOnly -> TranslatorColors.BorderEmerald
-        else -> TranslatorColors.BorderSubtle
+    val borderColor = if (isManualActive) {
+        TranslatorColors.BorderSky
+    } else {
+        TranslatorColors.BorderSubtle
     }
-    val titleColor = when {
-        isManualActive -> TranslatorColors.SkyAccent
-        isAutoOnly -> TranslatorColors.EmeraldTextSoft
-        else -> TranslatorColors.TextSecondary
+    val titleColor = if (isManualActive) {
+        TranslatorColors.SkyAccent
+    } else {
+        TranslatorColors.TextSecondary
     }
-    val metaColor = when {
-        isManualActive -> TranslatorColors.SkyTextSoft
-        isAutoOnly -> TranslatorColors.EmeraldTextSoft.copy(alpha = 0.88f)
-        else -> TranslatorColors.TextSubtle
+    val metaColor = if (isManualActive) {
+        TranslatorColors.SkyTextSoft
+    } else {
+        TranslatorColors.TextSubtle
     }
-    val statusSuffix = when {
-        isManualActive && isAutoHit -> " · 手动/命中"
-        isManualActive -> " · 已选"
-        isAutoOnly && autoInjectionEnabled -> " · 自动命中"
-        isAutoOnly -> " · 语境匹配"
-        else -> ""
-    }
+    val statusSuffix = if (isManualActive) " · 已选" else ""
 
     Surface(
         modifier = modifier
@@ -977,7 +885,7 @@ private fun PresetPackCard(
                 Icon(
                     imageVector = AppVectors.Check,
                     contentDescription = null,
-                    tint = if (isManualActive || isAutoOnly) titleColor else TranslatorColors.TextSubtle.copy(alpha = 0.35f),
+                    tint = if (isManualActive) titleColor else TranslatorColors.TextSubtle.copy(alpha = 0.35f),
                     modifier = Modifier.size(14.dp)
                 )
             }

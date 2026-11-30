@@ -154,7 +154,7 @@ test('T1.2: Manifest V3 Specification & Metadata Schema', () => {
   const manifest = JSON.parse(manifestCode);
   assert.strictEqual(manifest.manifest_version, 3, 'Manifest version must be 3');
   assert.strictEqual(manifest.name, 'Gemini Live Translator (实时双语同传字幕)', 'Name must match extension branding');
-  assert.strictEqual(manifest.version, '1.4.0', 'Manifest version must be 1.4.0');
+  assert.strictEqual(manifest.version, '1.4.1', 'Manifest version must be 1.4.1');
   assert(Array.isArray(manifest.content_scripts[0].js) && manifest.content_scripts[0].js[0] === 'glossary_db.js' && manifest.content_scripts[0].js[1] === 'content.js', 'content_scripts[0].js must load glossary_db.js before content.js');
   assert(manifest.description, 'Manifest must declare description');
   assert(manifest.icons && manifest.icons['16'] && manifest.icons['48'] && manifest.icons['128'], 'Icons (16, 48, 128) must be declared');
@@ -652,8 +652,8 @@ test('T3.7: Default Config Consistency & Audio Frame Format Builders', () => {
   const readme = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
   assert.strictEqual(
     manifestObj.version,
-    '1.4.0',
-    `manifest.json version must be 1.4.0, got ${manifestObj.version}`
+    '1.4.1',
+    `manifest.json version must be 1.4.1, got ${manifestObj.version}`
   );
   assert(popupHtml.includes(`Release v${manifestObj.version}`), 'popup.html versionBadge must match manifest.json version');
   assert(readme.includes(`当前版本：**v${manifestObj.version}**`), 'README current version must match manifest.json version');
@@ -1057,7 +1057,7 @@ test('T5.5: Fast detectLanguageFromText Heuristic Classification Accuracy', () =
 
 test('T5.6: v1.3.0 Standard vs Enhanced Mode Protocol, Shared Glossary DB (6 Macros / 60 Sub-Clusters / Top-100), Keyword/Stem Matching & Custom Glossary', () => {
   const glossaryDb = require(glossaryDbFile);
-  assert.strictEqual(glossaryDb.version, '1.4.0', 'glossary_db.js version must be 1.4.0');
+  assert.strictEqual(glossaryDb.version, '1.4.1', 'glossary_db.js version must be 1.4.1');
   assert.strictEqual(glossaryDb.macros.length, 6, 'Must define all 6 UI macro-categories');
   assert.strictEqual(glossaryDb.subClusters.length, 60, 'Must define all 60 fine-grained sub-clusters');
   assert.deepStrictEqual(
@@ -1083,24 +1083,48 @@ test('T5.6: v1.3.0 Standard vs Enhanced Mode Protocol, Shared Glossary DB (6 Mac
   assert.strictEqual(glossaryDb.doesKeywordMatchContext('AI', '[AI大模型] 架构分享'), true, 'AI must match mixed ASCII+CJK boundary');
   assert.strictEqual(glossaryDb.doesKeywordMatchContext('歌枠', '【歌枠】花譜 記念配信'), true, 'Japanese keyword must match title');
 
-  // USSR / Marxist Project deep description + stem matching + Top-100 cap
-  const ussrSel = glossaryDb.selectDynamicGlossary({
-    pageCtx: {
-      channel: 'The Marxist Project',
-      title: 'The Fall of the USSR: The Economy and Other Problems, ft. 1Dime',
-      tags: [],
-      description: 'What was the logic of the Soviet economy, and where did it falter? We discuss this and other problems of the late Soviet era...'
-    },
+  // Route 2 manual-only macro activation: 0 macros checked -> 0 preset entries even with autoPresetGlossary: true
+  const ussrCtx = {
+    channel: 'The Marxist Project',
+    title: 'The Fall of the USSR: The Economy and Other Problems, ft. 1Dime',
+    tags: [],
+    description: 'What was the logic of the Soviet economy, and where did it falter? We discuss this and other problems of the late Soviet era...'
+  };
+  const ussrUnchecked = glossaryDb.selectDynamicGlossary({
+    pageCtx: ussrCtx,
     manualPackIds: [],
     autoPresetGlossary: true,
     customEntries: []
   });
-  assert(ussrSel.autoMatchedMacroIds.includes('history_politics_econ'), 'USSR video must match history_politics_econ');
-  assert(ussrSel.matchedSubClusters.some((s) => s.id === 'soviet_cold_war_history'), 'USSR video must match soviet_cold_war_history');
-  assert(ussrSel.matchedSubClusters.some((s) => s.id === 'marxism_critical_political_economy'), 'USSR video must match marxism_critical_political_economy');
+  assert.deepStrictEqual(ussrUnchecked.autoPackIds, [], 'Route 2 must never auto-activate unselected macros');
+  assert.deepStrictEqual(ussrUnchecked.activeMacroIds, [], '0 checked macros must yield 0 active macros');
+  assert.strictEqual(ussrUnchecked.injectedPresetCount, 0, '0 checked macros must inject 0 preset entries');
+
+  // USSR / Marxist Project with manual history_politics_econ: sub-cluster ranking + Top-100 cap
+  const ussrSel = glossaryDb.selectDynamicGlossary({
+    pageCtx: ussrCtx,
+    manualPackIds: ['history_politics_econ'],
+    autoPresetGlossary: true,
+    customEntries: []
+  });
+  assert.deepStrictEqual(ussrSel.activeMacroIds, ['history_politics_econ']);
+  assert(ussrSel.activeMatchedSubClusters.some((s) => s.id === 'soviet_cold_war_history'), 'USSR video must match soviet_cold_war_history');
+  assert(ussrSel.activeMatchedSubClusters.some((s) => s.id === 'marxism_critical_political_economy'), 'USSR video must match marxism_critical_political_economy');
   assert(ussrSel.selectedPresetEntries.length > 0 && ussrSel.selectedPresetEntries.length <= 100, 'Dynamic selection must stay within Top-100 cap');
   const ussrSrcs = new Set(ussrSel.selectedPresetEntries.map((e) => e.source));
   assert(ussrSrcs.has('Gosplan') && ussrSrcs.has('Perestroika') && ussrSrcs.has('Command economy') && ussrSrcs.has('Soft budget constraint') && ussrSrcs.has('Surplus value'));
+
+  // Route 2 global span consumption & Neuro-sama zero science collision
+  const neuroCtx = { channel: 'Neuro-sama', title: 'Neuro-sama plays Minecraft with Vedal', tags: [], description: '' };
+  const neuroUnchecked = glossaryDb.selectDynamicGlossary({ pageCtx: neuroCtx, manualPackIds: [], autoPresetGlossary: true, customEntries: [] });
+  assert.strictEqual(neuroUnchecked.injectedPresetCount, 0, 'Neuro-sama with 0 macros checked must inject 0 preset entries');
+  const neuroVtuber = glossaryDb.selectDynamicGlossary({ pageCtx: neuroCtx, manualPackIds: ['vtuber_acgn'], customEntries: [] });
+  assert.deepStrictEqual(neuroVtuber.activeMacroIds, ['vtuber_acgn']);
+  assert(neuroVtuber.activeMatchedSubClusters.some((s) => s.id === 'kamitsubaki_vsingers_indies'), 'Neuro-sama must hit kamitsubaki_vsingers_indies');
+  assert(!neuroVtuber.activeMatchedSubClusters.some((s) => s.macroId === 'science_medicine_academia'), 'Neuro-sama with vtuber_acgn only must have 0 science subClusters');
+  const neuroBoth = glossaryDb.selectDynamicGlossary({ pageCtx: neuroCtx, manualPackIds: ['vtuber_acgn', 'science_medicine_academia'], customEntries: [] });
+  assert(!neuroBoth.activeMatchedSubClusters.some((s) => s.id === 'neuroscience_psychology_longevity'), 'Neuro-sama must get 0 neuro* stem hits even when science_medicine_academia is also checked');
+  assert(!glossaryDb.getSubClusterById('neuroscience_psychology_longevity').stems.includes('neuro'), 'Bare neuro stem must be removed from neuroscience_psychology_longevity');
 
   const parsedCustom = glossaryDb.parseGlossaryEntries('# comment\n  Model Context Protocol ＝ 自定义协议  \n// note\nCloud Run\nModel Context Protocol = 重复项忽略\n\n');
   assert.strictEqual(parsedCustom.length, 2, 'Comments, blank lines, and case-insensitive duplicates must be filtered');

@@ -667,12 +667,6 @@ body {
   color: var(--accent-blue);
 }
 
-.preset-pack-card.auto-hit:not(.active) {
-  background: rgba(16, 185, 129, 0.14);
-  border-color: rgba(16, 185, 129, 0.58);
-  color: #a7f3d0;
-}
-
 .pack-card-top {
   display: flex;
   align-items: center;
@@ -692,8 +686,7 @@ body {
   opacity: 0.22;
 }
 
-.preset-pack-card.active .pack-check-icon,
-.preset-pack-card.auto-hit:not(.active) .pack-check-icon {
+.preset-pack-card.active .pack-check-icon {
   opacity: 1;
 }
 
@@ -704,10 +697,6 @@ body {
 
 .preset-pack-card.active .pack-card-meta {
   color: #7dd3fc;
-}
-
-.preset-pack-card.auto-hit:not(.active) .pack-card-meta {
-  color: #6ee7b7;
 }
 
 .form-textarea {

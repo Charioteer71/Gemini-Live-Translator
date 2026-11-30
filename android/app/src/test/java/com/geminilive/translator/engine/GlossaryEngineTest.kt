@@ -32,7 +32,7 @@ class GlossaryEngineTest {
 
     @Test
     fun `database asset loads exact 6 macros 60 subClusters and 6268 entries`() {
-        assertEquals("1.4.0", engine.database.version)
+        assertEquals("1.4.1", engine.database.version)
         assertEquals(6, engine.macros.size)
         assertEquals(60, engine.subClusters.size)
         assertEquals(
@@ -94,21 +94,36 @@ class GlossaryEngineTest {
     }
 
     @Test
-    fun `VTuber 3D studio video activates vtuber_acgn and injects studio mocap terms within Top-100`() {
+    fun `VTuber 3D studio video obeys Route 2 manual-only activation and injects studio mocap terms when checked`() {
         val ctx = PageContext(
             title = "【裏側Vlog】3Dスタジオで、short動画を撮影するリアルな1日。【VTuber収録の仕組み】 #vtuber",
             channel = "霊電カスカ@合同会社ALTS",
             tags = listOf("vtuber"),
             description = ""
         )
-        val sel = engine.selectDynamicGlossary(
+
+        // Route 2: 0 macros checked -> 0 preset entries even if autoPresetGlossary=true is passed
+        val unchecked = engine.selectDynamicGlossary(
             pageCtx = ctx,
             manualPackIds = emptyList(),
             autoPresetGlossary = true,
             customEntries = emptyList()
         )
-        assertTrue("vtuber_acgn" in sel.autoMatchedMacroIds)
-        assertTrue(sel.matchedSubClusters.any { it.id == "utawaku_live_streaming_terms" })
+        assertTrue(unchecked.activeMacroIds.isEmpty())
+        assertTrue(unchecked.autoPackIds.isEmpty())
+        assertTrue(unchecked.selectedPresetEntries.isEmpty())
+        assertEquals(0, unchecked.injectedPresetCount)
+
+        // Manually checking vtuber_acgn -> activates utawaku_live_streaming_terms and injects Top-100 studio terms
+        val sel = engine.selectDynamicGlossary(
+            pageCtx = ctx,
+            manualPackIds = listOf("vtuber_acgn"),
+            autoPresetGlossary = false,
+            customEntries = emptyList()
+        )
+        assertEquals(listOf("vtuber_acgn"), sel.activeMacroIds)
+        assertTrue(sel.autoPackIds.isEmpty())
+        assertTrue(sel.activeMatchedSubClusters.any { it.id == "utawaku_live_streaming_terms" })
         assertTrue(sel.injectedPresetCount in 1..100)
         val bySrc = sel.selectedPresetEntries.associateBy { it.source }
         assertEquals("虚拟主播（VTuber）", bySrc["VTuber"]?.target)
@@ -119,7 +134,7 @@ class GlossaryEngineTest {
     }
 
     @Test
-    fun `USSR Marxist Project video matches Soviet and Marxist subClusters and respects custom override`() {
+    fun `USSR Marxist Project video obeys Route 2 manual-only activation and respects custom override`() {
         val ctx = PageContext(
             channel = "The Marxist Project",
             title = "The Fall of the USSR: The Economy and Other Problems, ft. 1Dime",
@@ -127,15 +142,27 @@ class GlossaryEngineTest {
             description = "What was the logic of the Soviet economy, and where did it falter? We discuss this and other problems of the late Soviet era..."
         )
         val custom = GlossaryEngine.parseGlossaryEntries("1Dime = 1Dime频道")
-        val sel = engine.selectDynamicGlossary(
+
+        // Unchecked -> 0 preset entries
+        val unchecked = engine.selectDynamicGlossary(
             pageCtx = ctx,
             manualPackIds = emptyList(),
             autoPresetGlossary = true,
             customEntries = custom
         )
-        assertTrue("history_politics_econ" in sel.autoMatchedMacroIds)
-        assertTrue(sel.matchedSubClusters.any { it.id == "soviet_cold_war_history" })
-        assertTrue(sel.matchedSubClusters.any { it.id == "marxism_critical_political_economy" })
+        assertEquals(0, unchecked.injectedPresetCount)
+        assertTrue(unchecked.selectedPresetEntries.isEmpty())
+
+        // Manually checking history_politics_econ -> matches Soviet & Marxist subClusters with custom override
+        val sel = engine.selectDynamicGlossary(
+            pageCtx = ctx,
+            manualPackIds = listOf("history_politics_econ"),
+            autoPresetGlossary = false,
+            customEntries = custom
+        )
+        assertEquals(listOf("history_politics_econ"), sel.activeMacroIds)
+        assertTrue(sel.activeMatchedSubClusters.any { it.id == "soviet_cold_war_history" })
+        assertTrue(sel.activeMatchedSubClusters.any { it.id == "marxism_critical_political_economy" })
         assertTrue(sel.selectedPresetEntries.size in 1..100)
 
         val srcs = sel.selectedPresetEntries.map { it.source }.toSet()
@@ -145,6 +172,112 @@ class GlossaryEngineTest {
         assertTrue("Soft budget constraint" in srcs)
         assertTrue("Surplus value" in srcs)
         assertFalse("Preset 1Dime must be skipped when overridden by custom entry", "1Dime" in srcs)
+    }
+
+    @Test
+    fun `Route 2 Neuro-sama and Sena_Miyashita enforce manual-only macros and zero neuro stem collision`() {
+        // Case 1: Sena_Miyashita Japanese singing stream
+        val senaCtx = PageContext(
+            channel = "Sena_Miyashita",
+            title = "【歌切】硝子宫翻唱大森靖子专场。【へるつのわるつ】"
+        )
+        val senaUnchecked = engine.selectDynamicGlossary(
+            pageCtx = senaCtx,
+            manualPackIds = emptyList(),
+            autoPresetGlossary = false
+        )
+        assertEquals(0, senaUnchecked.injectedPresetCount)
+        assertTrue(senaUnchecked.activeMacroIds.isEmpty())
+
+        val senaVtuber = engine.selectDynamicGlossary(
+            pageCtx = senaCtx,
+            manualPackIds = listOf("vtuber_acgn"),
+            autoPresetGlossary = false
+        )
+        assertEquals(listOf("vtuber_acgn"), senaVtuber.activeMacroIds)
+        assertTrue(senaVtuber.injectedPresetCount in 1..100)
+        assertTrue(senaVtuber.activeMatchedSubClusters.all { it.macroId == "vtuber_acgn" })
+
+        // Case 2: Neuro-sama plays Minecraft with Vedal
+        val neuroCtx = PageContext(
+            channel = "Neuro-sama",
+            title = "Neuro-sama plays Minecraft with Vedal"
+        )
+
+        // Verify bare "neuro" stem is absent from neuroscience_psychology_longevity
+        val neuroSciSc = engine.getSubClusterById("neuroscience_psychology_longevity")
+        assertNotNull(neuroSciSc)
+        assertFalse("Bare stem 'neuro' must be removed", "neuro" in neuroSciSc!!.stems)
+
+        // Unchecked -> 0 preset entries
+        val neuroUnchecked = engine.selectDynamicGlossary(
+            pageCtx = neuroCtx,
+            manualPackIds = emptyList(),
+            autoPresetGlossary = true
+        )
+        assertEquals(0, neuroUnchecked.injectedPresetCount)
+        assertTrue(neuroUnchecked.activeMacroIds.isEmpty())
+
+        // Manually checking vtuber_acgn -> hits kamitsubaki_vsingers_indies, 0 science entries
+        val neuroVtuberOnly = engine.selectDynamicGlossary(
+            pageCtx = neuroCtx,
+            manualPackIds = listOf("vtuber_acgn"),
+            autoPresetGlossary = false
+        )
+        assertEquals(listOf("vtuber_acgn"), neuroVtuberOnly.activeMacroIds)
+        assertTrue(neuroVtuberOnly.activeMatchedSubClusters.any { it.id == "kamitsubaki_vsingers_indies" })
+        assertTrue(neuroVtuberOnly.activeMatchedSubClusters.none { it.macroId == "science_medicine_academia" })
+        assertTrue(neuroVtuberOnly.injectedPresetCount in 1..100)
+
+        // Manually checking BOTH vtuber_acgn + science_medicine_academia -> 0 neuro* stem hits in neuroscience
+        val neuroMatch = engine.matchPageContext(neuroCtx)
+        assertTrue(
+            "neuroscience_psychology_longevity must NOT match on Neuro-sama",
+            neuroMatch.matchedSubClusters.none { it.id == "neuroscience_psychology_longevity" }
+        )
+        val neuroBoth = engine.selectDynamicGlossary(
+            pageCtx = neuroCtx,
+            manualPackIds = listOf("vtuber_acgn", "science_medicine_academia"),
+            autoPresetGlossary = false
+        )
+        assertTrue(neuroBoth.activeMatchedSubClusters.any { it.id == "kamitsubaki_vsingers_indies" })
+        assertTrue(neuroBoth.activeMatchedSubClusters.none { it.id == "neuroscience_psychology_longevity" })
+
+        // Verify global cross-subcluster longest-span consumption directly on a synthetic DB
+        val syntheticJson = """
+            {
+              "version": "1.4.0",
+              "schemaVersion": 3,
+              "maxPresetGlossaryInject": 100,
+              "macros": [
+                {"id": "vtuber_acgn", "name": "VTuber"},
+                {"id": "science_medicine_academia", "name": "Science"}
+              ],
+              "subClusters": [
+                {
+                  "id": "sc_vtuber",
+                  "macroId": "vtuber_acgn",
+                  "name": "VTuber",
+                  "keywords": ["neuro-sama"],
+                  "stems": [],
+                  "entries": ["Neuro-sama"]
+                },
+                {
+                  "id": "sc_science",
+                  "macroId": "science_medicine_academia",
+                  "name": "Neuroscience",
+                  "keywords": ["neuro", "sama"],
+                  "stems": ["neuro"],
+                  "entries": ["Neuron = 神经元"]
+                }
+              ]
+            }
+        """.trimIndent()
+        val syntheticEngine = GlossaryEngine.fromJsonString(syntheticJson)
+        val spanMatch = syntheticEngine.matchPageContext(
+            PageContext(channel = "Neuro-sama", title = "Neuro-sama plays Minecraft")
+        )
+        assertEquals(listOf("sc_vtuber"), spanMatch.matchedSubClusters.map { it.id })
     }
 
     @Test

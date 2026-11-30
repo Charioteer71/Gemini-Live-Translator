@@ -70,7 +70,15 @@ class GeminiLiveProtocolTest {
 
     @Test
     fun `ENHANCED mode injects concise context register hints Top-100 presets and custom overrides`() {
-        val cfg = AppConfig(
+        val pageCtx = PageContext(
+            channel = "The Marxist Project",
+            title = "The Fall of the USSR: The Economy and Other Problems, ft. 1Dime",
+            tags = listOf("USSR", "Economics"),
+            description = "What was the logic of the Soviet economy? Support at https://patreon.com/example ...more"
+        )
+
+        // Route 2: with 0 manually selected packs, Page Context & custom entries are injected with 0 preset leaks
+        val cfgNoPacks = AppConfig(
             sourceLang = "英语 (English)",
             targetLang = "中文普通话 (Chinese)",
             translationMode = TranslationMode.ENHANCED,
@@ -79,12 +87,14 @@ class GeminiLiveProtocolTest {
             enabledPresetPacks = emptyList(),
             customGlossary = "1Dime = 1Dime频道\nCustomProperNoun"
         )
-        val pageCtx = PageContext(
-            channel = "The Marxist Project",
-            title = "The Fall of the USSR: The Economy and Other Problems, ft. 1Dime",
-            tags = listOf("USSR", "Economics"),
-            description = "What was the logic of the Soviet economy? Support at https://patreon.com/example ...more"
-        )
+        val noPackSysText = GeminiLiveProtocol.buildNativeEnhancedSystemInstruction(cfgNoPacks, glossaryEngine, pageCtx)
+        assertTrue(noPackSysText.contains("Speaker / Channel: The Marxist Project"))
+        assertTrue(noPackSysText.contains("1Dime = 1Dime频道"))
+        assertTrue(noPackSysText.contains("CustomProperNoun"))
+        assertFalse("Unchecked macros must inject 0 preset terms", noPackSysText.contains("Gosplan ="))
+
+        // With history_politics_econ manually selected, Top-100 Soviet/Marxist presets + custom overrides are injected
+        val cfg = cfgNoPacks.copy(enabledPresetPacks = listOf("history_politics_econ"))
 
         val payloadJson = GeminiLiveProtocol.buildSetupPayloadJson(cfg, glossaryEngine, pageCtx)
         val setup = JsonParser.parseString(payloadJson).asJsonObject.getAsJsonObject("setup")
@@ -111,7 +121,8 @@ class GeminiLiveProtocolTest {
             sourceLang = "日语 (Japanese)",
             targetLang = "英语 (English)",
             translationMode = TranslationMode.ENHANCED,
-            autoPresetGlossary = true,
+            autoPresetGlossary = false,
+            enabledPresetPacks = listOf("vtuber_acgn"),
             customGlossary = "花譜 = KAF"
         )
         val pageCtx = PageContext(

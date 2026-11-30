@@ -671,17 +671,6 @@
   opacity: 1;
 }
 
-.g-sub-pack-chip.auto-hit:not(.active) {
-  background: rgba(16, 185, 129, 0.15);
-  border-color: rgba(16, 185, 129, 0.58);
-  color: #a7f3d0;
-}
-
-.g-sub-pack-chip.auto-hit:not(.active) svg {
-  opacity: 1;
-  color: #34d399;
-}
-
 .g-sub-glossary-textarea {
   width: 100%;
   min-height: 54px;

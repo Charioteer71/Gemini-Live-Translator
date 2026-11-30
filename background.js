@@ -23,8 +23,8 @@ const DEFAULT_CONFIG = {
 };
 
 const EXTENSION_VERSION = (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.getManifest === 'function')
-  ? (chrome.runtime.getManifest().version || '1.4.0')
-  : '1.4.0';
+  ? (chrome.runtime.getManifest().version || '1.4.1')
+  : '1.4.1';
 
 const VALID_PRESET_PACK_IDS = [
   'ai_tech',
@@ -180,9 +180,8 @@ function migrateConfig(stored) {
   if (merged.autoPageContext !== undefined) {
     merged.autoPageContext = typeof merged.autoPageContext === 'boolean' ? merged.autoPageContext : true;
   }
-  if (merged.autoPresetGlossary !== undefined) {
-    merged.autoPresetGlossary = typeof merged.autoPresetGlossary === 'boolean' ? merged.autoPresetGlossary : false;
-  }
+  // Route 2: domain macro selection is strictly manual-only (migrate stored true -> false)
+  merged.autoPresetGlossary = false;
   if (merged.enabledPresetPacks !== undefined) {
     if (!Array.isArray(merged.enabledPresetPacks)) {
       merged.enabledPresetPacks = [];

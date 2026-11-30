@@ -47,7 +47,6 @@ class TranslatorRuntime private constructor(context: Context) {
     private val appContext: Context = context.applicationContext
     private val configLock = Any()
     private val sessionLock = Any()
-    private val transcriptFeedLock = Any()
 
     private val configRepository = ConfigRepository(appContext)
     private val glossaryEngine: GlossaryEngine = runCatching {
@@ -70,9 +69,6 @@ class TranslatorRuntime private constructor(context: Context) {
     private val geminiClient: GeminiLiveClient
     private val audioCaptureManager: AudioCaptureManager
     private val overlayController: FloatingSubtitleController
-
-    @Volatile
-    private var lastFedCommittedEntryId: Long = 0L
 
     @Volatile
     private var latestActiveMediaSnapshots: List<CapturedContextSnapshot> = emptyList()
@@ -723,9 +719,6 @@ class TranslatorRuntime private constructor(context: Context) {
     }
 
     fun clearHistory() {
-        synchronized(transcriptFeedLock) {
-            lastFedCommittedEntryId = 0L
-        }
         contextFusionEngine.resetTranscriptBuffer()
         subtitleMerger.clear()
         refreshFusedContext(triggerRotationIfRunning = true)
@@ -1007,40 +1000,6 @@ class TranslatorRuntime private constructor(context: Context) {
             )
         }
         overlayController.updateUiState(_uiState.value)
-
-        val cfg = _config.value
-        val running = _uiState.value.isRunning && !_uiState.value.isPaused
-        if (running && cfg.translationMode == TranslationMode.ENHANCED && cfg.enableTranscriptAutoMatch) {
-            var l3Changed = false
-            synchronized(transcriptFeedLock) {
-                for (entry in snap.entries) {
-                    if (entry.id > lastFedCommittedEntryId) {
-                        lastFedCommittedEntryId = entry.id
-                        if (contextFusionEngine.onTranscriptChunk(
-                                original = entry.original,
-                                translation = entry.translation,
-                                glossaryEngine = glossaryEngine
-                            )
-                        ) {
-                            l3Changed = true
-                        }
-                    }
-                }
-            }
-            if (l3Changed) {
-                refreshFusedContext(triggerRotationIfRunning = true)
-            }
-        } else {
-            // Advance watermark when L3 is disabled/inactive so enabling later does not ingest stale history.
-            val latestId = snap.entries.lastOrNull()?.id ?: 0L
-            if (latestId > lastFedCommittedEntryId) {
-                synchronized(transcriptFeedLock) {
-                    if (latestId > lastFedCommittedEntryId) {
-                        lastFedCommittedEntryId = latestId
-                    }
-                }
-            }
-        }
     }
 
     private fun refreshFusedContext(triggerRotationIfRunning: Boolean) {

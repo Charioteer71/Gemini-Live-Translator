@@ -49,15 +49,29 @@ import kotlin.math.round
 class GlossaryEngine(
     val database: GlossaryDatabase
 ) {
+    data class MatchSpan(
+        val start: Int,
+        val end: Int
+    ) {
+        val len: Int
+            get() = end - start
+    }
+
     data class FieldIndex(
         val lower: String,
-        val stemPrefixes: Set<String>
+        val stemPrefixes: Set<String>,
+        val stemSpans: Map<String, List<MatchSpan>> = emptyMap()
     )
 
     data class PageContextMatchResult(
         val matchedSubClusters: List<SubClusterMatch>,
         val autoMatchedMacroIds: List<String>,
         val macroScores: Map<String, Double>
+    )
+
+    private data class FieldKeywordHit(
+        val kw: String,
+        val spans: List<MatchSpan>
     )
 
     private data class NormalizedSubCluster(
@@ -154,7 +168,8 @@ class GlossaryEngine(
 
     /**
      * Scores all sub-clusters against [pageCtx] using weighted field matching,
-     * longest-first keyword subsumption, and morphological stem matching.
+     * global cross-subcluster longest-span consumption, intra-subcluster subsumption,
+     * and morphological stem matching outside globally consumed spans.
      */
     fun matchPageContext(pageCtx: PageContext?): PageContextMatchResult {
         val ctx = pageCtx ?: PageContext.EMPTY
@@ -182,56 +197,93 @@ class GlossaryEngine(
             FIELD_WEIGHT_DESCRIPTION to descIndex
         )
 
-        val matchedSubClusters = ArrayList<SubClusterMatch>()
-        val macroScores = LinkedHashMap<String, Double>()
+        val scCount = normalizedSubClusters.size
+        val scTotals = DoubleArray(scCount)
+        val scTerms = Array(scCount) { ArrayList<String>(12) }
 
-        for (nsc in normalizedSubClusters) {
-            val sc = nsc.raw
-            var totalScore = 0.0
-            val matchedTerms = ArrayList<String>(12)
+        for ((weight, fieldIndex) in fields) {
+            if (fieldIndex.lower.isEmpty()) continue
 
-            for ((weight, fieldIndex) in fields) {
-                if (fieldIndex.lower.isEmpty()) continue
+            // Pass 1: Collect all exact keyword match spans across all sub-clusters in this field
+            val perScKwHits = Array<MutableList<FieldKeywordHit>>(scCount) { ArrayList() }
+            val rawGlobalSpans = ArrayList<MatchSpan>()
 
-                // Collect all matched keywords in this field first
-                val fieldKwHits = ArrayList<String>()
+            for (s in 0 until scCount) {
+                val nsc = normalizedSubClusters[s]
+                val hits = perScKwHits[s]
                 for (kw in nsc.normalizedKeywords) {
-                    if (doesKeywordMatchLowerText(kw, fieldIndex.lower)) {
-                        fieldKwHits.add(kw)
+                    val spans = findKeywordMatchSpans(kw, fieldIndex.lower)
+                    if (spans.isNotEmpty()) {
+                        hits.add(FieldKeywordHit(kw, spans))
+                        rawGlobalSpans.addAll(spans)
                     }
                 }
+            }
 
-                // Sort longest first so sub-phrases do not double-count as independent hits
-                if (fieldKwHits.size > 1) {
-                    fieldKwHits.sortByDescending { it.length }
+            // Pass 2: Build maximal global consumed spans sorted by length DESC, start ASC
+            rawGlobalSpans.sortWith(compareByDescending<MatchSpan> { it.len }.thenBy { it.start })
+            val globalConsumedSpans = ArrayList<MatchSpan>(rawGlobalSpans.size)
+            for (sp in rawGlobalSpans) {
+                var dominated = false
+                for (g in globalConsumedSpans) {
+                    if (g.start <= sp.start && sp.end <= g.end && g.len >= sp.len) {
+                        dominated = true
+                        break
+                    }
+                }
+                if (!dominated) {
+                    globalConsumedSpans.add(sp)
+                }
+            }
+
+            // Pass 3: Score each sub-cluster excluding shorter sub-spans/stems inside globally consumed spans
+            for (s in 0 until scCount) {
+                val nsc = normalizedSubClusters[s]
+                val fieldHits = perScKwHits[s]
+                if (fieldHits.size > 1) {
+                    fieldHits.sortByDescending { it.kw.length }
                 }
 
-                val acceptedKwInField = ArrayList<String>(fieldKwHits.size)
-                for (kw in fieldKwHits) {
+                val acceptedKwInField = ArrayList<String>(fieldHits.size)
+                for (item in fieldHits) {
+                    val kw = item.kw
+                    val hasUnconsumedSpan = item.spans.any { sp ->
+                        !isSpanStrictlyInsideLonger(sp, globalConsumedSpans)
+                    }
+                    if (!hasUnconsumedSpan) continue
                     val isSubsumed = acceptedKwInField.any { longer -> longer.contains(kw) }
                     val isMultiWord = kw.indexOf(' ') != -1
                     if (!isSubsumed) {
                         acceptedKwInField.add(kw)
-                        totalScore += weight * (if (isMultiWord) 1.75 else 1.15)
-                        if (matchedTerms.size < 12) matchedTerms.add(kw)
+                        scTotals[s] += weight * (if (isMultiWord) 1.75 else 1.15)
+                        if (scTerms[s].size < 12) scTerms[s].add(kw)
                     } else {
-                        // Minor reinforcement only; prevents a single nested phrase in description from crossing 2.4
-                        totalScore += weight * 0.2
+                        scTotals[s] += weight * 0.2
                     }
                 }
 
-                // Collect stem matches in this field not already covered by an accepted keyword
+                // Stem hits only count when at least one occurrence lies outside every global exact-keyword span
                 for (stem in nsc.normalizedStems) {
-                    if (stem !in fieldIndex.stemPrefixes) continue
-                    val coveredByKw = acceptedKwInField.any { kw -> kw.contains(stem) }
-                    if (coveredByKw) continue
-                    totalScore += weight
-                    if (matchedTerms.size < 12) matchedTerms.add("$stem*")
+                    val stSpans = fieldIndex.stemSpans[stem]
+                    if (stSpans.isNullOrEmpty()) continue
+                    val coveredByOwnKw = acceptedKwInField.any { kw -> kw.contains(stem) }
+                    if (coveredByOwnKw) continue
+                    val hasUnconsumedStem = stSpans.any { sp ->
+                        !isSpanInsideAnyGlobal(sp, globalConsumedSpans)
+                    }
+                    if (!hasUnconsumedStem) continue
+                    scTotals[s] += weight
+                    if (scTerms[s].size < 12) scTerms[s].add("$stem*")
                 }
             }
+        }
 
-            if (totalScore >= SUBCLUSTER_ACTIVATION_THRESHOLD) {
-                val roundedScore = round(totalScore * 100.0) / 100.0
+        val matchedSubClusters = ArrayList<SubClusterMatch>()
+        val macroScores = LinkedHashMap<String, Double>()
+        for (s in 0 until scCount) {
+            if (scTotals[s] >= SUBCLUSTER_ACTIVATION_THRESHOLD) {
+                val sc = normalizedSubClusters[s].raw
+                val roundedScore = round(scTotals[s] * 100.0) / 100.0
                 matchedSubClusters.add(
                     SubClusterMatch(
                         id = sc.id,
@@ -239,7 +291,7 @@ class GlossaryEngine(
                         name = sc.name,
                         registerHint = sc.registerHint,
                         score = roundedScore,
-                        matchedTerms = matchedTerms
+                        matchedTerms = scTerms[s]
                     )
                 )
                 val prev = macroScores[sc.macroId] ?: 0.0
@@ -277,26 +329,24 @@ class GlossaryEngine(
         return selectDynamicGlossary(
             pageCtx = pageCtx,
             manualPackIds = cfg.enabledPresetPacks,
-            autoPresetGlossary = cfg.autoPresetGlossary,
+            autoPresetGlossary = false,
             customEntries = customEntries,
             maxPresetEntries = maxPresetInject
         )
     }
 
     /**
-     * 4-tier Top-100 dynamic terminology selector with exact parity to `glossary_db.js`.
+     * 4-tier Top-100 dynamic terminology selector with Route 2 manual-only macro activation
+     * (1:1 parity with `glossary_db.js`):
      *
-     * Custom entries always take priority (any preset source term matching a custom entry is skipped).
-     * - Tier 1: Entries whose source term directly appears in [pageCtx].
-     * - Tier 2: Score-proportional allocation from active matched sub-clusters.
-     * - Tier 3: Balanced round-robin sampling across sub-clusters of manually checked macros
-     *   that had zero keyword hits.
-     * - Tier 4: Top-up pass from matched sub-clusters in descending score order if under budget.
+     * Domain macro-categories are strictly manual selection ONLY (`autoPackIds` is always empty and
+     * `activeMacroIds` is strictly `manualPackIds` ONLY — unselected macros are never auto-activated).
+     * Inside manually selected macros, preserves Tier 1-4 Top-100 ranking and balanced round-robin sampling.
      */
     fun selectDynamicGlossary(
         pageCtx: PageContext = PageContext.EMPTY,
         manualPackIds: List<String> = emptyList(),
-        autoPresetGlossary: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") autoPresetGlossary: Boolean = false,
         customEntries: List<GlossaryEntry> = emptyList(),
         maxPresetEntries: Int = maxPresetInject,
         precomputedMatch: PageContextMatchResult? = null
@@ -309,10 +359,9 @@ class GlossaryEngine(
         }
 
         val matchResult = precomputedMatch ?: matchPageContext(pageCtx)
-        val autoPackIds = if (autoPresetGlossary) matchResult.autoMatchedMacroIds.toList() else emptyList()
-        val activeMacroIdSet = LinkedHashSet<String>(normalizedManual.size + autoPackIds.size).apply {
+        val autoPackIds = emptyList<String>()
+        val activeMacroIdSet = LinkedHashSet<String>(normalizedManual.size).apply {
             addAll(normalizedManual)
-            addAll(autoPackIds)
         }
         val activeMacroIds = database.macros
             .map { it.id }
@@ -323,7 +372,7 @@ class GlossaryEngine(
         if (activeMacroIds.isEmpty()) {
             return DynamicGlossarySelection(
                 matchedSubClusters = matchResult.matchedSubClusters,
-                autoMatchedMacroIds = matchResult.autoMatchedMacroIds,
+                autoMatchedMacroIds = emptyList(),
                 autoPackIds = autoPackIds,
                 manualPackIds = normalizedManual,
                 activeMacroIds = emptyList(),
@@ -516,7 +565,7 @@ class GlossaryEngine(
 
         return DynamicGlossarySelection(
             matchedSubClusters = matchResult.matchedSubClusters,
-            autoMatchedMacroIds = matchResult.autoMatchedMacroIds,
+            autoMatchedMacroIds = emptyList(),
             autoPackIds = autoPackIds,
             manualPackIds = normalizedManual,
             activeMacroIds = activeMacroIds,
@@ -592,50 +641,73 @@ class GlossaryEngine(
             return (code in 48..57) || (code in 65..90) || (code in 97..122)
         }
 
-        fun matchTokenWithBoundaries(
+        fun findTokenMatchSpans(
             needle: String,
             textLower: String,
             allowPluralS: Boolean
-        ): Boolean {
-            if (needle.isEmpty() || textLower.isEmpty()) return false
+        ): List<MatchSpan> {
+            val spans = ArrayList<MatchSpan>()
+            if (needle.isEmpty() || textLower.isEmpty()) return spans
             var pos = textLower.indexOf(needle)
-            if (pos == -1) return false
+            if (pos == -1) return spans
             val startsAscii = isAsciiAlnumChar(needle[0])
             val endsAscii = isAsciiAlnumChar(needle[needle.length - 1])
-            if (!startsAscii && !endsAscii) return true
+            if (!startsAscii && !endsAscii) {
+                while (pos != -1) {
+                    spans.add(MatchSpan(pos, pos + needle.length))
+                    pos = textLower.indexOf(needle, pos + 1)
+                }
+                return spans
+            }
             while (pos != -1) {
                 val leftOk = !startsAscii || pos == 0 || !isAsciiAlnumChar(textLower[pos - 1])
                 if (leftOk) {
                     val rightIdx = pos + needle.length
                     val exactRightOk = !endsAscii || rightIdx == textLower.length || !isAsciiAlnumChar(textLower[rightIdx])
-                    if (exactRightOk) return true
-                    if (allowPluralS &&
+                    if (exactRightOk) {
+                        spans.add(MatchSpan(pos, rightIdx))
+                    } else if (allowPluralS &&
                         endsAscii &&
                         (needle.length >= 4 || needle in SAFE_3CHAR_PLURAL_ACRONYMS) &&
                         rightIdx < textLower.length &&
                         textLower[rightIdx] == 's' &&
                         (rightIdx + 1 == textLower.length || !isAsciiAlnumChar(textLower[rightIdx + 1]))
                     ) {
-                        return true
+                        spans.add(MatchSpan(pos, rightIdx + 1))
                     }
                 }
                 pos = textLower.indexOf(needle, pos + 1)
             }
-            return false
+            return spans
         }
 
-        fun doesKeywordMatchLowerText(kwLower: String, textLower: String): Boolean {
-            if (kwLower.isEmpty() || textLower.isEmpty()) return false
-            if (matchTokenWithBoundaries(kwLower, textLower, allowPluralS = true)) return true
+        fun findKeywordMatchSpans(kwLower: String, textLower: String): List<MatchSpan> {
+            if (kwLower.isEmpty() || textLower.isEmpty()) return emptyList()
+            val spans = findTokenMatchSpans(kwLower, textLower, allowPluralS = true)
             if (kwLower.length >= 5 &&
                 isAsciiAlnumChar(kwLower[0]) &&
                 kwLower[kwLower.length - 1] == 'y'
             ) {
                 val iesForm = kwLower.substring(0, kwLower.length - 1) + "ies"
-                return matchTokenWithBoundaries(iesForm, textLower, allowPluralS = false)
+                val iesSpans = findTokenMatchSpans(iesForm, textLower, allowPluralS = false)
+                if (iesSpans.isNotEmpty()) {
+                    val combined = ArrayList<MatchSpan>(spans.size + iesSpans.size)
+                    combined.addAll(spans)
+                    combined.addAll(iesSpans)
+                    return combined
+                }
             }
-            return false
+            return spans
         }
+
+        fun matchTokenWithBoundaries(
+            needle: String,
+            textLower: String,
+            allowPluralS: Boolean
+        ): Boolean = findTokenMatchSpans(needle, textLower, allowPluralS).isNotEmpty()
+
+        fun doesKeywordMatchLowerText(kwLower: String, textLower: String): Boolean =
+            findKeywordMatchSpans(kwLower, textLower).isNotEmpty()
 
         fun doesKeywordMatchContext(keyword: String?, haystack: String?): Boolean {
             val kw = normalizeMatchText(keyword).trim()
@@ -646,23 +718,43 @@ class GlossaryEngine(
         fun buildFieldIndex(rawText: String?): FieldIndex {
             val lower = normalizeMatchText(rawText).trim()
             if (lower.isEmpty()) {
-                return FieldIndex(lower = "", stemPrefixes = emptySet())
+                return FieldIndex(lower = "", stemPrefixes = emptySet(), stemSpans = emptyMap())
             }
             val stemPrefixes = HashSet<String>()
-            fun addTokenPrefixes(tok: String) {
+            val stemSpans = HashMap<String, MutableList<MatchSpan>>()
+            fun addTokenPrefixes(tok: String, tokStart: Int) {
                 if (tok.length < 4) return
                 val maxP = min(tok.length, 24)
                 for (len in 4..maxP) {
-                    stemPrefixes.add(tok.substring(0, len))
+                    val prefix = tok.substring(0, len)
+                    stemPrefixes.add(prefix)
+                    stemSpans.getOrPut(prefix) { ArrayList() }
+                        .add(MatchSpan(tokStart, tokStart + len))
                 }
             }
             for (m in ALNUM_TOKEN_REGEX.findAll(lower)) {
-                addTokenPrefixes(m.value)
+                addTokenPrefixes(m.value, m.range.first)
             }
             for (m in COMPOUND_TOKEN_REGEX.findAll(lower)) {
-                addTokenPrefixes(m.value)
+                addTokenPrefixes(m.value, m.range.first)
             }
-            return FieldIndex(lower = lower, stemPrefixes = stemPrefixes)
+            return FieldIndex(lower = lower, stemPrefixes = stemPrefixes, stemSpans = stemSpans)
+        }
+
+        private fun isSpanStrictlyInsideLonger(span: MatchSpan, globalSpans: List<MatchSpan>): Boolean {
+            val len = span.len
+            for (g in globalSpans) {
+                if (g.len <= len) break
+                if (g.start <= span.start && span.end <= g.end) return true
+            }
+            return false
+        }
+
+        private fun isSpanInsideAnyGlobal(span: MatchSpan, globalSpans: List<MatchSpan>): Boolean {
+            for (g in globalSpans) {
+                if (g.start <= span.start && span.end <= g.end) return true
+            }
+            return false
         }
 
         fun parseGlossaryEntries(

@@ -12,7 +12,7 @@
       <img src="icons/icon48.png" style="width: 24px; height: 24px; border-radius: 6px;" alt="Logo" />
       <h1 class="brand-title">Gemini Live Translator</h1>
     </div>
-    <div class="brand-badge" id="versionBadge">Release v1.4.0</div>
+    <div class="brand-badge" id="versionBadge">Release v1.4.1</div>
   </header>
 
   <main class="popup-content">
@@ -135,19 +135,16 @@
           <svg class="ui-icon-xs" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></svg>
           <span>自动网页语境</span>
         </button>
-        <button type="button" class="toggle-chip" id="btnAutoPresetGlossary" aria-pressed="false">
-          <svg class="ui-icon-xs" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></svg>
-          <span>关键词自动词库</span>
-        </button>
       </div>
 
-      <div class="context-preview-box" id="popupContextPreview">网页语境：在视频页面开启增强模式后自动提取标题、频道与简介并动态匹配细分词库</div>
+      <div class="context-preview-box" id="popupContextPreview">网页语境：在视频页面开启增强模式后自动提取标题、频道与简介辅助消歧</div>
 
       <div class="form-group">
         <div class="label-row">
-          <span class="form-label">内置预设词库包（按需勾选，动态精选 Top-100）</span>
+          <span class="form-label">内置预设词库包（按需手动点选）</span>
           <span class="form-hint" id="presetActiveSummary">已选 0 个包</span>
         </div>
+        <div class="form-hint" style="margin-bottom: 4px;">按需手动点选领域大类；不勾选则仅传递网页语境与自定义词表</div>
         <div class="preset-packs-grid" id="presetPacksGrid">
           <button type="button" class="preset-pack-card" id="packCard_ai_tech" data-pack="ai_tech" title="AI、软件与前沿科技（1250词条/12子领域）：涵盖前沿大模型、Agent 协议、云原生架构、半导体硬件与网络安全术语" aria-pressed="false">
             <div class="pack-card-top">

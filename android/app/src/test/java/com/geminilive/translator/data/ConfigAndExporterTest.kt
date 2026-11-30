@@ -57,8 +57,9 @@ class ConfigAndExporterTest {
         assertEquals(0f, clean.overlayXFraction, 0.001f)
         assertEquals(1f, clean.overlayYFraction, 0.001f)
         assertEquals(CONFIG_SCHEMA_VERSION, clean.schemaVersion)
+        assertFalse(clean.autoPresetGlossary)
         assertTrue(clean.enableMediaSessionContext)
-        assertTrue(clean.enableTranscriptAutoMatch)
+        assertFalse(clean.enableTranscriptAutoMatch)
         assertEquals("", clean.targetAppPackage)
         assertEquals("", clean.targetAppLabel)
     }
@@ -67,8 +68,9 @@ class ConfigAndExporterTest {
     fun sanitizeFromJson_persistsContextLayerBooleansAndTargetApp() {
         val legacyWithoutContextKeys = """{"apiHost":"https://generativelanguage.googleapis.com"}"""
         val defaulted = ConfigRepository.sanitizeFromJson(legacyWithoutContextKeys)
+        assertFalse(defaulted.autoPresetGlossary)
         assertTrue(defaulted.enableMediaSessionContext)
-        assertTrue(defaulted.enableTranscriptAutoMatch)
+        assertFalse(defaulted.enableTranscriptAutoMatch)
         assertEquals("", defaulted.targetAppPackage)
         assertEquals("", defaulted.targetAppLabel)
 
@@ -76,20 +78,23 @@ class ConfigAndExporterTest {
             {
               "targetAppPackage": " com.google.android.youtube\u200B ",
               "targetAppLabel": " YouTube ",
+              "autoPresetGlossary": true,
               "enableMediaSessionContext": false,
               "legacyUnknownFlag": false,
-              "enableTranscriptAutoMatch": false
+              "enableTranscriptAutoMatch": true
             }
         """.trimIndent()
         val parsed = ConfigRepository.sanitizeFromJson(explicitValues)
         assertEquals("com.google.android.youtube", parsed.targetAppPackage)
         assertEquals("YouTube", parsed.targetAppLabel)
+        assertFalse("Route 2 must coerce stored autoPresetGlossary=true to false", parsed.autoPresetGlossary)
         assertFalse(parsed.enableMediaSessionContext)
-        assertFalse(parsed.enableTranscriptAutoMatch)
+        assertFalse("Route 2 must coerce stored enableTranscriptAutoMatch=true to false", parsed.enableTranscriptAutoMatch)
 
         val roundTripped = ConfigRepository.sanitizeFromJson(Gson().toJson(parsed))
         assertEquals("com.google.android.youtube", roundTripped.targetAppPackage)
         assertEquals("YouTube", roundTripped.targetAppLabel)
+        assertFalse(roundTripped.autoPresetGlossary)
         assertFalse(roundTripped.enableMediaSessionContext)
         assertFalse(roundTripped.enableTranscriptAutoMatch)
 
@@ -188,7 +193,7 @@ class ConfigAndExporterTest {
         val assetFile = candidates.firstOrNull { it.exists() }
         assertTrue("Expected glossary_db.json asset to exist", assetFile != null)
         val db = Gson().fromJson(assetFile!!.readText(Charsets.UTF_8), GlossaryDatabase::class.java)
-        assertEquals("1.4.0", db.version)
+        assertEquals("1.4.1", db.version)
         assertEquals(3, db.schemaVersion)
         assertEquals(6, db.macros.size)
         assertEquals(60, db.subClusters.size)
