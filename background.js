@@ -23,8 +23,8 @@ const DEFAULT_CONFIG = {
 };
 
 const EXTENSION_VERSION = (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.getManifest === 'function')
-  ? (chrome.runtime.getManifest().version || '1.3.0')
-  : '1.3.0';
+  ? (chrome.runtime.getManifest().version || '1.4.0')
+  : '1.4.0';
 
 const VALID_PRESET_PACK_IDS = [
   'ai_tech',

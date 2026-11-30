@@ -9,3 +9,18 @@ PROJECT.md
 .DS_Store
 node_modules/
 *.zip
+
+# Android build, local SDK config, IDE, and signing artifacts
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/**/*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+
+

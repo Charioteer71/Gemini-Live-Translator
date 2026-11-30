@@ -1,5 +1,5 @@
 /**
- * Gemini Live Translator v1.3.0 — Shared Multi-Domain Terminology Database & Dynamic Matcher
+ * Gemini Live Translator v1.4.0 — Shared Multi-Domain Terminology Database & Dynamic Matcher
  * ---------------------------------------------------------------------------------------------
  * Deterministic build from 10 verified domain shards (6 macro-categories, 60 sub-clusters, 6268 entries).
  * Exposes globalThis.GEMINI_LIVE_GLOSSARY_DB (and CommonJS module.exports when available).
@@ -8,7 +8,7 @@
   'use strict';
 
   const RAW_DB = {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "schemaVersion": 3,
   "maxPresetGlossaryInject": 100,
   "legacyPackMigrationMap": {

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Gemini Live Translator</string>
+    <string name="notification_channel_name">实时同声传译服务</string>
+    <string name="notification_channel_desc">保持屏幕音频与麦克风实时翻译在后台稳定运行</string>
+    <string name="notification_title_active">Gemini 实时同传运行中</string>
+    <string name="notification_title_paused">Gemini 实时同传已暂停</string>
+    <string name="notification_action_pause">暂停</string>
+    <string name="notification_action_resume">继续</string>
+    <string name="notification_action_overlay_toggle">悬浮窗</string>
+    <string name="notification_action_lock_toggle">锁定</string>
+    <string name="notification_action_unlock_toggle">解锁</string>
+    <string name="notification_action_stop">停止</string>
+    <string name="overlay_title">实时双语字幕</string>
+    <string name="overlay_placeholder">等待音频流输入，开始后将实时显示双语字幕</string>
+    <string name="overlay_back_to_latest">回到最新</string>
+    <string name="overlay_fixed_font">固定字号</string>
+    <string name="overlay_unlock_cd">解锁悬浮字幕</string>
+    <string name="overlay_lock_cd">锁定悬浮字幕</string>
+    <string name="overlay_drag_cd">拖动悬浮字幕</string>
+    <string name="overlay_resize_cd">拖拽缩放悬浮字幕</string>
+    <string name="overlay_open_app_cd">打开完整字幕面板</string>
+    <string name="overlay_close_cd">隐藏悬浮字幕</string>
+    <string name="share_context_label">设为同传语境</string>
+    <string name="notification_listener_label">Gemini 媒体语境感知</string>
+</resources>

@@ -76,8 +76,8 @@
 
   const MODEL_TRANSLATE = 'models/gemini-3.5-live-translate-preview';
   const EXTENSION_VERSION = (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.getManifest === 'function')
-    ? (chrome.runtime.getManifest().version || '1.3.0')
-    : '1.3.0';
+    ? (chrome.runtime.getManifest().version || '1.4.0')
+    : '1.4.0';
 
   // 握手/重连/轮转参数（依据网关实测 0.5s~13.5s 握手波动放宽）
   const CONNECT_TIMEOUT_MS = 30000;

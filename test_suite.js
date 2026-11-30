@@ -154,7 +154,7 @@ test('T1.2: Manifest V3 Specification & Metadata Schema', () => {
   const manifest = JSON.parse(manifestCode);
   assert.strictEqual(manifest.manifest_version, 3, 'Manifest version must be 3');
   assert.strictEqual(manifest.name, 'Gemini Live Translator (实时双语同传字幕)', 'Name must match extension branding');
-  assert.strictEqual(manifest.version, '1.3.0', 'Manifest version must be 1.3.0');
+  assert.strictEqual(manifest.version, '1.4.0', 'Manifest version must be 1.4.0');
   assert(Array.isArray(manifest.content_scripts[0].js) && manifest.content_scripts[0].js[0] === 'glossary_db.js' && manifest.content_scripts[0].js[1] === 'content.js', 'content_scripts[0].js must load glossary_db.js before content.js');
   assert(manifest.description, 'Manifest must declare description');
   assert(manifest.icons && manifest.icons['16'] && manifest.icons['48'] && manifest.icons['128'], 'Icons (16, 48, 128) must be declared');
@@ -652,8 +652,8 @@ test('T3.7: Default Config Consistency & Audio Frame Format Builders', () => {
   const readme = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
   assert.strictEqual(
     manifestObj.version,
-    '1.3.0',
-    `manifest.json version must be 1.3.0, got ${manifestObj.version}`
+    '1.4.0',
+    `manifest.json version must be 1.4.0, got ${manifestObj.version}`
   );
   assert(popupHtml.includes(`Release v${manifestObj.version}`), 'popup.html versionBadge must match manifest.json version');
   assert(readme.includes(`当前版本：**v${manifestObj.version}**`), 'README current version must match manifest.json version');
@@ -1057,7 +1057,7 @@ test('T5.5: Fast detectLanguageFromText Heuristic Classification Accuracy', () =
 
 test('T5.6: v1.3.0 Standard vs Enhanced Mode Protocol, Shared Glossary DB (6 Macros / 60 Sub-Clusters / Top-100), Keyword/Stem Matching & Custom Glossary', () => {
   const glossaryDb = require(glossaryDbFile);
-  assert.strictEqual(glossaryDb.version, '1.3.0', 'glossary_db.js version must be 1.3.0');
+  assert.strictEqual(glossaryDb.version, '1.4.0', 'glossary_db.js version must be 1.4.0');
   assert.strictEqual(glossaryDb.macros.length, 6, 'Must define all 6 UI macro-categories');
   assert.strictEqual(glossaryDb.subClusters.length, 60, 'Must define all 60 fine-grained sub-clusters');
   assert.deepStrictEqual(
