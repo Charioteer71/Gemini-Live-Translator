@@ -12,7 +12,7 @@
       <img src="icons/icon48.png" style="width: 24px; height: 24px; border-radius: 6px;" alt="Logo" />
       <h1 class="brand-title">Gemini Live Translator</h1>
     </div>
-    <div class="brand-badge" id="versionBadge">Release v1.4.1</div>
+    <div class="brand-badge" id="versionBadge">Release v1.5.0</div>
   </header>
 
   <main class="popup-content">
@@ -60,13 +60,14 @@
     <div class="form-group">
       <label class="form-label" id="labelModelSelect" for="modelSelect">同传模型 (Model)</label>
       <select id="modelSelect" class="form-select">
-        <option value="models/gemini-3.5-live-translate-preview" selected>models/gemini-3.5-live-translate-preview (推荐)</option>
+        <option value="models/gemini-4-live-translate" selected>models/gemini-4-live-translate (推荐)</option>
+        <option value="models/gemini-3.5-live-translate-preview">models/gemini-3.5-live-translate-preview (兼容旧版)</option>
         <option value="custom">自定义模型名称...</option>
       </select>
-      <input type="text" id="customModelInput" class="form-input" spellcheck="false" style="display: none; margin-top: 6px;" placeholder="例如: models/gemini-3.5-live-translate-preview" aria-label="自定义模型名称">
+      <input type="text" id="customModelInput" class="form-input" spellcheck="false" style="display: none; margin-top: 6px;" placeholder="例如: models/gemini-4-live-translate" aria-label="自定义模型名称">
       <div class="form-hint hint-with-icon" id="modelHint">
         <svg class="ui-icon-xs hint-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-        <span>原生同传模型（gemini-3.5-live-translate-preview）：低延迟、连续流式双语同传。</span>
+        <span>原生同传模型（gemini-4-live-translate）：更低首包延迟、连续流式双语同传；保留 3.5 供兼容回退。</span>
       </div>
     </div>
 

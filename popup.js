@@ -1,6 +1,6 @@
 document.addEventListener('DOMContentLoaded', async () => {
   const OFFICIAL_HOST = 'https://generativelanguage.googleapis.com';
-  const DEFAULT_MODEL = 'models/gemini-3.5-live-translate-preview';
+  const DEFAULT_MODEL = 'models/gemini-4-live-translate';
 
   const GLOSSARY_DB = (typeof globalThis !== 'undefined' && globalThis.GEMINI_LIVE_GLOSSARY_DB)
     ? globalThis.GEMINI_LIVE_GLOSSARY_DB

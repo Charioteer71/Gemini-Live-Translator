@@ -5,6 +5,7 @@ import com.geminilive.translator.model.AudioSourceMode
 import com.geminilive.translator.model.CONFIG_SCHEMA_VERSION
 import com.geminilive.translator.model.DEFAULT_MODEL
 import com.geminilive.translator.model.DisplayMode
+import com.geminilive.translator.model.GEMINI_3_5_LIVE_TRANSLATE_MODEL
 import com.geminilive.translator.model.GlossaryDatabase
 import com.geminilive.translator.model.MAX_FONT_SIZE_SP
 import com.geminilive.translator.model.MIN_FONT_SIZE_SP
@@ -62,6 +63,15 @@ class ConfigAndExporterTest {
         assertFalse(clean.enableTranscriptAutoMatch)
         assertEquals("", clean.targetAppPackage)
         assertEquals("", clean.targetAppLabel)
+    }
+
+    @Test
+    fun sanitizeConfig_retainsGemini35LiveTranslateAsExplicitFallback() {
+        val clean = ConfigRepository.sanitizeConfig(
+            AppConfig(model = GEMINI_3_5_LIVE_TRANSLATE_MODEL)
+        )
+
+        assertEquals(GEMINI_3_5_LIVE_TRANSLATE_MODEL, clean.model)
     }
 
     @Test
@@ -193,7 +203,7 @@ class ConfigAndExporterTest {
         val assetFile = candidates.firstOrNull { it.exists() }
         assertTrue("Expected glossary_db.json asset to exist", assetFile != null)
         val db = Gson().fromJson(assetFile!!.readText(Charsets.UTF_8), GlossaryDatabase::class.java)
-        assertEquals("1.4.1", db.version)
+        assertEquals("1.5.0", db.version)
         assertEquals(3, db.schemaVersion)
         assertEquals(6, db.macros.size)
         assertEquals(60, db.subClusters.size)

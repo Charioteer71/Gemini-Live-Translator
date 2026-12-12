@@ -65,6 +65,7 @@ import com.geminilive.translator.model.AppConfig
 import com.geminilive.translator.model.ContextFusionState
 import com.geminilive.translator.model.DEFAULT_MODEL
 import com.geminilive.translator.model.DynamicGlossarySelection
+import com.geminilive.translator.model.GEMINI_3_5_LIVE_TRANSLATE_MODEL
 import com.geminilive.translator.model.GlossaryDatabase
 import com.geminilive.translator.model.MAX_FONT_SIZE_SP
 import com.geminilive.translator.model.MAX_OVERLAY_OPACITY
@@ -136,9 +137,19 @@ fun SettingsScreen(
     var keyDraft by remember { mutableStateOf(config.apiKey) }
     var showApiKey by remember { mutableStateOf(false) }
 
-    val initialIsCustomModel = config.model != DEFAULT_MODEL
+    val initialIsCustomModel =
+        config.model != DEFAULT_MODEL && config.model != GEMINI_3_5_LIVE_TRANSLATE_MODEL
     var useCustomModel by remember { mutableStateOf(initialIsCustomModel) }
     var customModelDraft by remember { mutableStateOf(if (initialIsCustomModel) config.model else "") }
+    var selectedPresetModel by remember {
+        mutableStateOf(
+            if (config.model == GEMINI_3_5_LIVE_TRANSLATE_MODEL) {
+                GEMINI_3_5_LIVE_TRANSLATE_MODEL
+            } else {
+                DEFAULT_MODEL
+            }
+        )
+    }
 
     var manualContextDraft by remember { mutableStateOf(config.manualContext) }
     var customGlossaryDraft by remember { mutableStateOf(config.customGlossary) }
@@ -187,8 +198,8 @@ fun SettingsScreen(
             onUpdateApiKey(keyDraft)
         }
     }
-    LaunchedEffect(useCustomModel, customModelDraft) {
-        val targetModel = if (useCustomModel) customModelDraft.trim() else DEFAULT_MODEL
+    LaunchedEffect(useCustomModel, selectedPresetModel, customModelDraft) {
+        val targetModel = if (useCustomModel) customModelDraft.trim() else selectedPresetModel
         if (targetModel.isNotEmpty() && targetModel != config.model) {
             delay(400)
             onUpdateModel(targetModel)
@@ -225,7 +236,7 @@ fun SettingsScreen(
         val resolvedModel = if (useCustomModel) {
             customModelDraft.trim().ifEmpty { DEFAULT_MODEL }
         } else {
-            DEFAULT_MODEL
+            selectedPresetModel
         }
         config.copy(
             apiHost = resolvedHost,
@@ -521,11 +532,12 @@ fun SettingsScreen(
                     val modelOptions = remember {
                         listOf(
                             DEFAULT_MODEL to "$DEFAULT_MODEL (推荐)",
+                            GEMINI_3_5_LIVE_TRANSLATE_MODEL to "$GEMINI_3_5_LIVE_TRANSLATE_MODEL (兼容旧版)",
                             CUSTOM_MODEL_OPTION to "自定义模型名称..."
                         )
                     }
                     DarkDropdownSelector(
-                        selectedValue = if (useCustomModel) CUSTOM_MODEL_OPTION else DEFAULT_MODEL,
+                        selectedValue = if (useCustomModel) CUSTOM_MODEL_OPTION else selectedPresetModel,
                         options = modelOptions,
                         onSelect = { selected ->
                             if (selected == CUSTOM_MODEL_OPTION) {
@@ -535,7 +547,8 @@ fun SettingsScreen(
                                 }
                             } else {
                                 useCustomModel = false
-                                onUpdateModel(DEFAULT_MODEL)
+                                selectedPresetModel = selected
+                                onUpdateModel(selected)
                             }
                         }
                     )

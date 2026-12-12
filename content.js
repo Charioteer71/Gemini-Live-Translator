@@ -1,7 +1,7 @@
 /**
  * Gemini Live Translator - Chrome Extension Content Script (v2 Engine)
  * ---------------------------------------------------------------------
- * 实时双语同传字幕引擎（原生 Gemini 3.5 Live Translate 协议）
+ * 实时双语同传字幕引擎（原生 Gemini 4 Live Translate 协议）
  *
  * 架构：
  *   1) 会话状态机（CONNECTING / READY / STREAMING / RECONNECTING / STOPPED）
@@ -57,7 +57,7 @@
   const DEFAULT_CONFIG = {
     apiHost: 'https://generativelanguage.googleapis.com',
     apiKey: '',
-    model: 'models/gemini-3.5-live-translate-preview',
+    model: 'models/gemini-4-live-translate',
     sourceLang: '自动识别 (Auto Detect)',
     targetLang: '中文普通话 (Chinese)',
     displayMode: 'bilingual', // 'bilingual' | 'trans' | 'orig'
@@ -74,10 +74,10 @@
     schemaVersion: 2
   };
 
-  const MODEL_TRANSLATE = 'models/gemini-3.5-live-translate-preview';
+  const MODEL_TRANSLATE = 'models/gemini-4-live-translate';
   const EXTENSION_VERSION = (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.getManifest === 'function')
-    ? (chrome.runtime.getManifest().version || '1.4.1')
-    : '1.4.1';
+    ? (chrome.runtime.getManifest().version || '1.5.0')
+    : '1.5.0';
 
   // 握手/重连/轮转参数（依据网关实测 0.5s~13.5s 握手波动放宽）
   const CONNECT_TIMEOUT_MS = 30000;

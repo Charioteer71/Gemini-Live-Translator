@@ -2,7 +2,8 @@ package com.geminilive.translator.model
 
 import com.google.gson.annotations.SerializedName
 
-const val DEFAULT_MODEL: String = "models/gemini-3.5-live-translate-preview"
+const val DEFAULT_MODEL: String = "models/gemini-4-live-translate"
+const val GEMINI_3_5_LIVE_TRANSLATE_MODEL: String = "models/gemini-3.5-live-translate-preview"
 const val OFFICIAL_HOST: String = "https://generativelanguage.googleapis.com"
 const val CONFIG_SCHEMA_VERSION: Int = 3
 

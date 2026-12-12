@@ -32,7 +32,7 @@ class GlossaryEngineTest {
 
     @Test
     fun `database asset loads exact 6 macros 60 subClusters and 6268 entries`() {
-        assertEquals("1.4.1", engine.database.version)
+        assertEquals("1.5.0", engine.database.version)
         assertEquals(6, engine.macros.size)
         assertEquals(60, engine.subClusters.size)
         assertEquals(

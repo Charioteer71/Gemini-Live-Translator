@@ -8,7 +8,7 @@
 const DEFAULT_CONFIG = {
   apiHost: 'https://generativelanguage.googleapis.com',
   apiKey: '',
-  model: 'models/gemini-3.5-live-translate-preview',
+  model: 'models/gemini-4-live-translate',
   sourceLang: '自动识别 (Auto Detect)',
   targetLang: '中文普通话 (Chinese)',
   displayMode: 'bilingual',
@@ -23,8 +23,8 @@ const DEFAULT_CONFIG = {
 };
 
 const EXTENSION_VERSION = (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.getManifest === 'function')
-  ? (chrome.runtime.getManifest().version || '1.4.1')
-  : '1.4.1';
+  ? (chrome.runtime.getManifest().version || '1.5.0')
+  : '1.5.0';
 
 const VALID_PRESET_PACK_IDS = [
   'ai_tech',

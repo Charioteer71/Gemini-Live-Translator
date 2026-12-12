@@ -154,7 +154,7 @@ test('T1.2: Manifest V3 Specification & Metadata Schema', () => {
   const manifest = JSON.parse(manifestCode);
   assert.strictEqual(manifest.manifest_version, 3, 'Manifest version must be 3');
   assert.strictEqual(manifest.name, 'Gemini Live Translator (实时双语同传字幕)', 'Name must match extension branding');
-  assert.strictEqual(manifest.version, '1.4.1', 'Manifest version must be 1.4.1');
+  assert.strictEqual(manifest.version, '1.5.0', 'Manifest version must be 1.5.0');
   assert(Array.isArray(manifest.content_scripts[0].js) && manifest.content_scripts[0].js[0] === 'glossary_db.js' && manifest.content_scripts[0].js[1] === 'content.js', 'content_scripts[0].js must load glossary_db.js before content.js');
   assert(manifest.description, 'Manifest must declare description');
   assert(manifest.icons && manifest.icons['16'] && manifest.icons['48'] && manifest.icons['128'], 'Icons (16, 48, 128) must be declared');
@@ -550,7 +550,7 @@ test('T3.6: Native Live Translate Protocol, Session Rotation & Anti-Fragmentatio
     'return (' + setupMatch[0] + ');'
   );
   const buildSetup = setupFactory(
-    { model: 'models/gemini-3.5-live-translate-preview', targetLang: '中文普通话 (Chinese)', responseModality: 'AUDIO' },
+    { model: 'models/gemini-4-live-translate', targetLang: '中文普通话 (Chinese)', responseModality: 'AUDIO' },
     (m) => 'models/' + String(m || '').replace(/^models\//i, ''),
     (m) => /live-translate/i.test(String(m || '')),
     (lang) => getBcp47LanguageCode(lang),
@@ -558,7 +558,7 @@ test('T3.6: Native Live Translate Protocol, Session Rotation & Anti-Fragmentatio
     () => ({ domain: 'GENERAL', title: '', channel: '' })
   );
   const payload = buildSetup();
-  assert(payload.setup.model === 'models/gemini-3.5-live-translate-preview', 'setup.model must be normalized with models/ prefix');
+  assert(payload.setup.model === 'models/gemini-4-live-translate', 'setup.model must be normalized with models/ prefix');
   assert.deepStrictEqual(payload.setup.generationConfig.responseModalities, ['AUDIO'], 'Native live-translate must request AUDIO modality');
   assert.strictEqual(payload.setup.generationConfig.inputAudioTranscription, undefined, 'inputAudioTranscription must NOT be nested in generationConfig');
   assert.deepStrictEqual(payload.setup.inputAudioTranscription, {}, 'inputAudioTranscription must be a top-level setup field');
@@ -622,7 +622,7 @@ test('T3.7: Default Config Consistency & Audio Frame Format Builders', () => {
   const cfgMatch = contentCode.match(/const DEFAULT_CONFIG = \{([\s\S]*?)\n  \};/);
   assert(cfgMatch, 'content.js DEFAULT_CONFIG must be extractable');
   const contentDefaults = new Function('return {' + cfgMatch[1] + '};')();
-  assert.strictEqual(contentDefaults.model, 'models/gemini-3.5-live-translate-preview', 'Default model must be the native live-translate model');
+  assert.strictEqual(contentDefaults.model, 'models/gemini-4-live-translate', 'Default model must be Gemini 4 Live Translate');
   assert.strictEqual(contentDefaults.protocolMode, 'native', 'Default protocolMode must be native (verified continuous streaming)');
   assert.strictEqual(contentDefaults.audioFrameStyle, 'mediaChunks', 'Default audioFrameStyle must be mediaChunks (verified continuous; realtimeInput.audio is sparse)');
   assert.strictEqual(contentDefaults.responseModality, 'AUDIO', 'Default responseModality must be AUDIO for native live-translate');
@@ -652,8 +652,8 @@ test('T3.7: Default Config Consistency & Audio Frame Format Builders', () => {
   const readme = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
   assert.strictEqual(
     manifestObj.version,
-    '1.4.1',
-    `manifest.json version must be 1.4.1, got ${manifestObj.version}`
+    '1.5.0',
+    `manifest.json version must be 1.5.0, got ${manifestObj.version}`
   );
   assert(popupHtml.includes(`Release v${manifestObj.version}`), 'popup.html versionBadge must match manifest.json version');
   assert(readme.includes(`当前版本：**v${manifestObj.version}**`), 'README current version must match manifest.json version');
@@ -661,6 +661,8 @@ test('T3.7: Default Config Consistency & Audio Frame Format Builders', () => {
   assert(bgCode.includes(`'${manifestObj.version}'`), 'background.js fallback version must match manifest.json version');
   assert(glossaryDbCode.includes(`"version": "${manifestObj.version}"`), 'glossary_db.js version must match manifest.json version');
   assert(readme.includes('mediaChunks'), 'README must document mediaChunks audio frame requirement');
+  assert(popupHtml.includes('value="models/gemini-4-live-translate" selected'), 'Popup must default to Gemini 4 Live Translate');
+  assert(popupHtml.includes('value="models/gemini-3.5-live-translate-preview"'), 'Popup must retain Gemini 3.5 Live Translate as a fallback option');
 });
 
 test('T3.8: Protobuf goAway Duration Parsing, Standby Isolation & Fast Server-Error Failover', () => {
@@ -1038,6 +1040,8 @@ test('T5.4: BCP-47 Language Mapping & Native Model Family Detection', () => {
   assert.strictEqual(getBcp47LanguageCode('未知语言'), 'zh-Hans', 'Unknown target must fall back to zh-Hans');
 
   // 模型族判定：决定 setup 载荷走原生同传还是 Agent 语境模式
+  assert.strictEqual(isLiveTranslateModel('models/gemini-4-live-translate'), true);
+  assert.strictEqual(isLiveTranslateModel('gemini-4-live-translate'), true);
   assert.strictEqual(isLiveTranslateModel('models/gemini-3.5-live-translate-preview'), true);
   assert.strictEqual(isLiveTranslateModel('gemini-3.5-live-translate-preview'), true);
   assert.strictEqual(isLiveTranslateModel('models/gemini-pro'), false);
@@ -1057,7 +1061,7 @@ test('T5.5: Fast detectLanguageFromText Heuristic Classification Accuracy', () =
 
 test('T5.6: v1.3.0 Standard vs Enhanced Mode Protocol, Shared Glossary DB (6 Macros / 60 Sub-Clusters / Top-100), Keyword/Stem Matching & Custom Glossary', () => {
   const glossaryDb = require(glossaryDbFile);
-  assert.strictEqual(glossaryDb.version, '1.4.1', 'glossary_db.js version must be 1.4.1');
+  assert.strictEqual(glossaryDb.version, '1.5.0', 'glossary_db.js version must be 1.5.0');
   assert.strictEqual(glossaryDb.macros.length, 6, 'Must define all 6 UI macro-categories');
   assert.strictEqual(glossaryDb.subClusters.length, 60, 'Must define all 60 fine-grained sub-clusters');
   assert.deepStrictEqual(
@@ -1148,7 +1152,7 @@ test('T5.6: v1.3.0 Standard vs Enhanced Mode Protocol, Shared Glossary DB (6 Mac
 
   // 1) Standard mode sends NO systemInstruction even if packs/customGlossary exist in config
   const stdPayload = makeSetup({
-    model: 'models/gemini-3.5-live-translate-preview',
+    model: 'models/gemini-4-live-translate',
     sourceLang: '日语 (Japanese)',
     targetLang: '中文普通话 (Chinese)',
     translationMode: 'standard',
@@ -1163,7 +1167,7 @@ test('T5.6: v1.3.0 Standard vs Enhanced Mode Protocol, Shared Glossary DB (6 Mac
 
   // 2) Enhanced mode injects setup.systemInstruction alongside translationConfig
   const enhPayload = makeSetup({
-    model: 'models/gemini-3.5-live-translate-preview',
+    model: 'models/gemini-4-live-translate',
     sourceLang: '英语 (English)',
     targetLang: '中文普通话 (Chinese)',
     translationMode: 'enhanced',
@@ -1176,7 +1180,7 @@ test('T5.6: v1.3.0 Standard vs Enhanced Mode Protocol, Shared Glossary DB (6 Mac
 
   // 3) Auto Detect keeps inputAudioTranscription as {}
   const autoPayload = makeSetup({
-    model: 'models/gemini-3.5-live-translate-preview',
+    model: 'models/gemini-4-live-translate',
     sourceLang: '自动识别 (Auto Detect)',
     targetLang: '中文普通话 (Chinese)',
     translationMode: 'standard',

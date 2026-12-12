@@ -55,7 +55,7 @@ class GeminiLiveProtocolTest {
         val setup = root.getAsJsonObject("setup")
 
         assertFalse("STANDARD mode must NOT include systemInstruction", setup.has("systemInstruction"))
-        assertEquals("models/gemini-3.5-live-translate-preview", setup.get("model").asString)
+        assertEquals("models/gemini-4-live-translate", setup.get("model").asString)
 
         val transCfg = setup.getAsJsonObject("generationConfig").getAsJsonObject("translationConfig")
         assertEquals("zh-Hans", transCfg.get("targetLanguageCode").asString)
